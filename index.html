@@ -1,1 +1,273 @@
 
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turni Infermiere</title>
+<meta name="theme-color" content="#075985">
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#f0f5f9;margin:0;color:#163047}
+header{background:#075985;color:white;padding:22px;text-align:center}
+main{max-width:800px;margin:auto;padding:12px}
+h1{font-size:24px;margin:0}
+h2{font-size:18px}
+.panel{background:white;border-radius:14px;padding:15px;margin-bottom:12px;box-shadow:0 2px 8px #0001}
+button,input,select{font:inherit;border:1px solid #ccd5dd;border-radius:8px;padding:10px}
+button{background:#075985;color:white;border:0;cursor:pointer}
+.nav{display:flex;align-items:center;justify-content:space-between}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.day{min-height:65px;background:#edf2f7;border-radius:8px;padding:7px 2px;cursor:pointer;font-size:14px}
+.week{font-size:12px;font-weight:bold;padding:8px 0}
+.code{font-weight:bold;display:block;margin-top:8px}
+.M{background:#fef08a}
+.P{background:#fdba74}
+.N{background:#3730a3;color:white}
+.R{background:#d1d5db}
+.F{background:#86efac}
+.MAL{background:#fca5a5}
+.PERM{background:#c4b5fd}
+.ECM{background:#7dd3fc}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:#eff6ff;padding:12px;border-radius:10px}
+.stat strong{display:block;font-size:23px;margin-top:5px}
+.field{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}
+.field input{width:100px}
+dialog{border:0;border-radius:15px;width:90%;max-width:380px;padding:20px}
+dialog::backdrop{background:#0007}
+dialog select,dialog input{width:100%;margin:8px 0}
+.actions{display:flex;gap:8px;margin-top:12px}
+small{color:#64748b}
+</style>
+</head>
+<body>
+<header>
+<h1>Turni Infermiere</h1>
+<p>Calendario e ore lavorative</p>
+</header>
+<main>
+
+<div class="panel">
+<div class="nav">
+<button onclick="move(-1)">&#10094;</button>
+<h2 id="month"></h2>
+<button onclick="move(1)">&#10095;</button>
+</div>
+<div class="calendar" id="calendar"></div>
+<p><small>Tocca un giorno per inserire il turno.</small></p>
+</div>
+
+<div class="panel">
+<h2>Riepilogo mensile</h2>
+<div class="stats">
+<div class="stat">Ore lavorate<strong id="worked">0</strong></div>
+<div class="stat">Ore riconosciute<strong id="credited">0</strong></div>
+<div class="stat">Saldo ore<strong id="balance">0</strong></div>
+<div class="stat">Turni notturni<strong id="nights">0</strong></div>
+<div class="stat">Ferie utilizzate<strong id="holidays">0</strong></div>
+<div class="stat">Malattia (giorni)<strong id="sick">0</strong></div>
+<div class="stat">Permessi (giorni)<strong id="permits">0</strong></div>
+<div class="stat">Formazione (ore)<strong id="training">0</strong></div>
+</div>
+</div>
+
+<div class="panel">
+<details>
+<summary><b>Impostazioni orario</b></summary>
+<p><small>Personalizza le ore riconosciute per ogni turno.</small></p>
+<div id="settings"></div>
+<button onclick="saveSettings()">Salva impostazioni</button>
+</details>
+</div>
+
+<div class="panel">
+<details>
+<summary><b>Legenda turni</b></summary>
+<p>M - Mattina</p>
+<p>P - Pomeriggio</p>
+<p>N - Notte</p>
+<p>R - Riposo</p>
+<p>F - Ferie</p>
+<p>MAL - Malattia</p>
+<p>PERM - Permesso</p>
+<p>ECM - Formazione</p>
+</details>
+</div>
+
+<div class="panel">
+<button onclick="backup()">Esporta backup</button>
+<p><small>I dati sono salvati nel browser di questo dispositivo.</small></p>
+</div>
+
+</main>
+
+<dialog id="editor">
+<h2 id="selectedDate"></h2>
+<label>Tipo di turno</label>
+<select id="shift" onchange="setHours()">
+<option value="">Nessun turno</option>
+<option value="M">Mattina</option>
+<option value="P">Pomeriggio</option>
+<option value="N">Notte</option>
+<option value="R">Riposo</option>
+<option value="F">Ferie</option>
+<option value="MAL">Malattia</option>
+<option value="PERM">Permesso</option>
+<option value="ECM">Formazione</option>
+</select>
+<label>Ore del turno</label>
+<input id="hours" type="number" min="0" max="24" step="0.1">
+<label>Note</label>
+<input id="notes" placeholder="Note facoltative">
+<div class="actions">
+<button onclick="saveDay()">Salva</button>
+<button onclick="editor.close()">Annulla</button>
+</div>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+function load(key,fallback){
+try{return JSON.parse(localStorage.getItem(key))||fallback}
+catch{return fallback}
+}
+let data=load("turniData",{});
+let config=load("turniConfig",{
+M:6,P:7,N:11,R:0,F:6,MAL:6,PERM:6,ECM:6,target:156
+});
+let targets=load("turniTargets",{});
+let now=new Date();
+let year=now.getFullYear();
+let month=now.getMonth();
+let selected="";
+const editor=$("editor");
+const names={
+M:"Mattina",P:"Pomeriggio",N:"Notte",
+R:"Riposo",F:"Ferie",MAL:"Malattia",
+PERM:"Permesso",ECM:"Formazione"
+};
+function monthKey(){
+return year+"-"+String(month+1).padStart(2,"0")
+}
+function dateKey(day){
+return monthKey()+"-"+String(day).padStart(2,"0")
+}
+function move(n){
+let d=new Date(year,month+n,1);
+year=d.getFullYear();
+month=d.getMonth();
+render()
+}
+function render(){
+$("month").textContent=new Date(year,month,1)
+.toLocaleDateString("it-IT",{month:"long",year:"numeric"});
+let c=$("calendar");
+c.innerHTML="";
+["Lun","Mar","Mer","Gio","Ven","Sab","Dom"].forEach(w=>{
+let e=document.createElement("div");
+e.className="week";e.textContent=w;c.appendChild(e)
+});
+let first=(new Date(year,month,1).getDay()+6)%7;
+for(let i=0;i<first;i++)c.appendChild(document.createElement("div"));
+let count=new Date(year,month+1,0).getDate();
+let worked=0,credited=0,nights=0,holidays=0,sick=0,permits=0,training=0;
+for(let day=1;day<=count;day++){
+let key=dateKey(day);
+let item=data[key]||{};
+let e=document.createElement("div");
+e.className="day "+(item.type||"");
+e.textContent=day;
+let span=document.createElement("span");
+span.className="code";
+span.textContent=item.type||"";
+e.appendChild(span);
+e.onclick=()=>openDay(key);
+c.appendChild(e);
+let h=Number(item.hours)||0;
+if(["M","P","N"].includes(item.type))worked+=h;
+if(item.type&&item.type!=="R")credited+=h;
+if(item.type==="N")nights++;
+if(item.type==="F")holidays++;
+if(item.type==="MAL")sick++;
+if(item.type==="PERM")permits++;
+if(item.type==="ECM")training+=h;
+}
+let target=targets[monthKey()]??config.target;
+$("worked").textContent=worked.toFixed(1);
+$("credited").textContent=credited.toFixed(1);
+$("balance").textContent=(credited-target).toFixed(1);
+$("nights").textContent=nights;
+$("holidays").textContent=holidays;
+$("sick").textContent=sick;
+$("permits").textContent=permits;
+$("training").textContent=training.toFixed(1);
+renderSettings()
+}
+function openDay(key){
+selected=key;
+let item=data[key]||{};
+$("selectedDate").textContent=key.split("-").reverse().join("/");
+$("shift").value=item.type||"";
+$("hours").value=item.hours??0;
+$("notes").value=item.notes||"";
+editor.showModal()
+}
+function setHours(){
+$("hours").value=config[$("shift").value]||0
+}
+function saveDay(){
+let type=$("shift").value;
+let hours=Number($("hours").value);
+if(!Number.isFinite(hours)||hours<0||hours>24){
+alert("Inserisci un numero di ore valido.");return
+}
+if(!type)delete data[selected];
+else data[selected]={
+type:type,hours:type==="R"?0:hours,notes:$("notes").value
+};
+localStorage.setItem("turniData",JSON.stringify(data));
+editor.close();render()
+}
+function renderSettings(){
+let box=$("settings");
+box.innerHTML="";
+Object.keys(names).concat("target").forEach(k=>{
+let row=document.createElement("div");
+row.className="field";
+let label=document.createElement("label");
+label.textContent=k==="target"?"Debito ore del mese":names[k];
+let input=document.createElement("input");
+input.type="number";input.min="0";input.step="0.1";
+input.id="cfg_"+k;
+input.value=k==="target"?(targets[monthKey()]??config.target):config[k];
+row.append(label,input);box.appendChild(row)
+})
+}
+function saveSettings(){
+for(let k of Object.keys(names).concat("target")){
+let v=Number($("cfg_"+k).value);
+if(!Number.isFinite(v)||v<0||(k!=="target"&&v>24)){
+alert("Controlla le ore inserite.");return
+}
+}
+Object.keys(names).forEach(k=>{
+config[k]=Number($("cfg_"+k).value)
+});
+targets[monthKey()]=Number($("cfg_target").value);
+localStorage.setItem("turniConfig",JSON.stringify(config));
+localStorage.setItem("turniTargets",JSON.stringify(targets));
+render();alert("Impostazioni salvate")
+}
+function backup(){
+let blob=new Blob([JSON.stringify({data,config,targets},null,2)],{type:"application/json"});
+let url=URL.createObjectURL(blob);
+let a=document.createElement("a");
+a.href=url;a.download="backup-turni.json";a.click();
+URL.revokeObjectURL(url)
+}
+render()
+</script>
+</body>
+</html>
+
