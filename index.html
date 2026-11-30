@@ -4,270 +4,737 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Turni Infermiere</title>
 <meta name="theme-color" content="#075985">
+<title>Turni Infermiere 3.0</title>
 <style>
 *{box-sizing:border-box}
-body{font-family:Arial,sans-serif;background:#f0f5f9;margin:0;color:#163047}
-header{background:#075985;color:white;padding:22px;text-align:center}
-main{max-width:800px;margin:auto;padding:12px}
-h1{font-size:24px;margin:0}
-h2{font-size:18px}
-.panel{background:white;border-radius:14px;padding:15px;margin-bottom:12px;box-shadow:0 2px 8px #0001}
-button,input,select{font:inherit;border:1px solid #ccd5dd;border-radius:8px;padding:10px}
-button{background:#075985;color:white;border:0;cursor:pointer}
-.nav{display:flex;align-items:center;justify-content:space-between}
-.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
-.day{min-height:65px;background:#edf2f7;border-radius:8px;padding:7px 2px;cursor:pointer;font-size:14px}
-.week{font-size:12px;font-weight:bold;padding:8px 0}
-.code{font-weight:bold;display:block;margin-top:8px}
-.M{background:#fef08a}
-.P{background:#fdba74}
-.N{background:#3730a3;color:white}
-.R{background:#d1d5db}
-.F{background:#86efac}
-.MAL{background:#fca5a5}
-.PERM{background:#c4b5fd}
-.ECM{background:#7dd3fc}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.stat{background:#eff6ff;padding:12px;border-radius:10px}
-.stat strong{display:block;font-size:23px;margin-top:5px}
-.field{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}
-.field input{width:100px}
-dialog{border:0;border-radius:15px;width:90%;max-width:380px;padding:20px}
-dialog::backdrop{background:#0007}
-dialog select,dialog input{width:100%;margin:8px 0}
-.actions{display:flex;gap:8px;margin-top:12px}
-small{color:#64748b}
+body{margin:0;background:#eef3f8;color:#183047;font-family:Arial,sans-serif}
+header{background:#075985;color:white;padding:20px}
+h1{font-size:23px;margin:0}
+h2{font-size:19px;color:#075985}
+h3{font-size:16px}
+main{max-width:1000px;margin:auto;padding:12px}
+section{background:white;border-radius:12px;padding:15px;margin-bottom:12px;box-shadow:0 2px 6px #0001}
+label{display:block;font-size:13px;margin:8px 0 4px}
+input,select,textarea,button{font:inherit}
+input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:7px;background:white}
+button{border:0;border-radius:8px;padding:12px;background:#075985;color:white;cursor:pointer;margin:4px 0}
+button.secondary{background:#475569}
+button.danger{background:#b91c1c}
+button.green{background:#15803d}
+nav{display:flex;gap:5px;overflow:auto;padding:8px;background:white;position:sticky;top:0;z-index:5}
+nav button{white-space:nowrap;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.metric{background:#f0f7fc;padding:12px;border-radius:9px}
+.metric small{display:block;font-size:12px}
+.metric strong{display:block;font-size:23px;margin-top:6px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:9px 6px;border-bottom:1px solid #e2e8f0;text-align:center;white-space:nowrap}
+th{background:#e8f2f9}
+td input{min-width:80px;padding:7px}
+.festivo{background:#fee2e2}
+.positive{color:#15803d}
+.negative{color:#b91c1c}
+.note{font-size:12px;color:#64748b;line-height:1.5}
+.hidden{display:none}
+.full{width:100%}
+@media print{
+nav,button,.no-print{display:none!important}
+.hidden{display:block}
+body{background:white}
+section{box-shadow:none}
+}
 </style>
 </head>
 <body>
+
 <header>
-<h1>Turni Infermiere</h1>
-<p>Calendario e ore lavorative</p>
+<h1>Turni Infermiere 3.0</h1>
+<div>Presenze • Cartellino • Saldi</div>
 </header>
+
+<nav>
+<button onclick="page('home')">Riepilogo</button>
+<button onclick="page('turni')">Turni</button>
+<button onclick="page('cartellino')">Cartellino</button>
+<button onclick="page('extra')">Straordinari</button>
+<button onclick="page('assenze')">Ferie e permessi</button>
+<button onclick="page('indennita')">Indennità</button>
+<button onclick="page('settings')">Impostazioni</button>
+</nav>
+
 <main>
+<section>
+<label>Mese di riferimento</label>
+<input type="month" id="mese" onchange="render()">
+</section>
 
-<div class="panel">
-<div class="nav">
-<button onclick="move(-1)">&#10094;</button>
-<h2 id="month"></h2>
-<button onclick="move(1)">&#10095;</button>
-</div>
-<div class="calendar" id="calendar"></div>
-<p><small>Tocca un giorno per inserire il turno.</small></p>
-</div>
-
-<div class="panel">
+<div id="home" class="pagina">
+<section>
 <h2>Riepilogo mensile</h2>
-<div class="stats">
-<div class="stat">Ore lavorate<strong id="worked">0</strong></div>
-<div class="stat">Ore riconosciute<strong id="credited">0</strong></div>
-<div class="stat">Saldo ore<strong id="balance">0</strong></div>
-<div class="stat">Turni notturni<strong id="nights">0</strong></div>
-<div class="stat">Ferie utilizzate<strong id="holidays">0</strong></div>
-<div class="stat">Malattia (giorni)<strong id="sick">0</strong></div>
-<div class="stat">Permessi (giorni)<strong id="permits">0</strong></div>
-<div class="stat">Formazione (ore)<strong id="training">0</strong></div>
-</div>
+<div class="grid" id="riepilogo"></div>
+</section>
+<section>
+<h2>Saldi e correzioni</h2>
+<div id="saldi"></div>
+<button class="green full" onclick="carry()">Riporta i saldi al mese successivo</button>
+<p class="note">Il riporto sovrascrive i saldi iniziali del mese successivo, previa conferma.</p>
+</section>
 </div>
 
-<div class="panel">
-<details>
-<summary><b>Impostazioni orario</b></summary>
-<p><small>Personalizza le ore riconosciute per ogni turno.</small></p>
-<div id="settings"></div>
-<button onclick="saveSettings()">Salva impostazioni</button>
-</details>
-</div>
+<div id="turni" class="pagina hidden">
+<section>
+<h2>Inserisci o modifica turno</h2>
+<label>Data di inizio</label>
+<input type="date" id="giorno">
 
-<div class="panel">
-<details>
-<summary><b>Legenda turni</b></summary>
-<p>M - Mattina</p>
-<p>P - Pomeriggio</p>
-<p>N - Notte</p>
-<p>R - Riposo</p>
-<p>F - Ferie</p>
-<p>MAL - Malattia</p>
-<p>PERM - Permesso</p>
-<p>ECM - Formazione</p>
-</details>
-</div>
-
-<div class="panel">
-<button onclick="backup()">Esporta backup</button>
-<p><small>I dati sono salvati nel browser di questo dispositivo.</small></p>
-</div>
-
-</main>
-
-<dialog id="editor">
-<h2 id="selectedDate"></h2>
-<label>Tipo di turno</label>
-<select id="shift" onchange="setHours()">
-<option value="">Nessun turno</option>
+<label>Tipologia</label>
+<select id="tipo" onchange="preset()">
 <option value="M">Mattina</option>
 <option value="P">Pomeriggio</option>
 <option value="N">Notte</option>
 <option value="R">Riposo</option>
+<option value="S">Smonto notte</option>
 <option value="F">Ferie</option>
+<option value="FS">Festività soppressa</option>
 <option value="MAL">Malattia</option>
-<option value="PERM">Permesso</option>
+<option value="PER">Permesso</option>
+<option value="VIS">Visita medica</option>
+<option value="REC">Recupero</option>
 <option value="ECM">Formazione</option>
+<option value="ALT">Altro</option>
 </select>
-<label>Ore del turno</label>
-<input id="hours" type="number" min="0" max="24" step="0.1">
-<label>Note</label>
-<input id="notes" placeholder="Note facoltative">
-<div class="actions">
-<button onclick="saveDay()">Salva</button>
-<button onclick="editor.close()">Annulla</button>
+
+<div class="grid">
+<div>
+<label>Entrata effettiva</label>
+<input type="time" id="entrata">
 </div>
-</dialog>
+<div>
+<label>Uscita effettiva</label>
+<input type="time" id="uscita">
+</div>
+<div>
+<label>Ore ordinarie riconosciute (HH:MM)</label>
+<input id="ordinarie" placeholder="07:00">
+</div>
+<div>
+<label>Vestizione/consegne (HH:MM)</label>
+<input id="vest" placeholder="00:15">
+</div>
+<div>
+<label>Straordinario 1006P</label>
+<input id="straord" placeholder="00:00">
+</div>
+<div>
+<label>Ore eccedenti</label>
+<input id="eccedenti" placeholder="00:00">
+</div>
+<div>
+<label>Ore giustificate</label>
+<input id="giustOre" placeholder="00:00">
+</div>
+<div>
+<label>Codice giustificativo</label>
+<input id="giust" placeholder="2PGRA">
+</div>
+</div>
+<label>Note</label>
+<textarea id="noteTurno" rows="2"></textarea>
+<button class="green full" onclick="saveTurno()">Salva turno</button>
+<button class="secondary full" onclick="loadTurno()">Carica turno della data selezionata</button>
+<button class="danger full" onclick="deleteTurno()">Elimina turno selezionato</button>
+</section>
+<section>
+<h2>Calendario mensile</h2>
+<div class="scroll" id="calendario"></div>
+</section>
+</div>
+
+<div id="cartellino" class="pagina hidden">
+<section>
+<h2>Cartellino mensile</h2>
+<div class="scroll" id="tabCartellino"></div>
+<p class="note">I turni notturni sono attribuiti alla data di inizio. Le ore riconosciute sono modificabili per allinearle al cartellino ufficiale.</p>
+</section>
+<section>
+<h2>Riepilogo presenze</h2>
+<div id="cartRiep"></div>
+<button onclick="window.print()">Stampa / Salva PDF</button>
+</section>
+</div>
+
+<div id="extra" class="pagina hidden">
+<section>
+<h2>1006P – Straordinario a pagamento</h2>
+<div id="extra1006"></div>
+</section>
+<section>
+<h2>VEST – Vestizione / Passaggio consegne</h2>
+<div id="extraVest"></div>
+</section>
+<section>
+<h2>Ore straordinarie in fasce</h2>
+<div id="fasce"></div>
+<p class="note">Fasce e liquidazioni da compilare secondo il cartellino aziendale.</p>
+</section>
+</div>
+
+<div id="assenze" class="pagina hidden">
+<section>
+<h2>Ferie, permessi e assenze</h2>
+<p class="note">Inserisci giorni per ferie e festività soppresse; ore decimali per i permessi. Esempio: 1,5 ore = 1 ora e 30 minuti.</p>
+<div id="tabAssenze"></div>
+</section>
+</div>
+
+<div id="indennita" class="pagina hidden">
+<section>
+<h2>Indennità mensili</h2>
+<div id="indFields"></div>
+<p class="note">Le indennità sono registrate manualmente. Il programma non calcola automaticamente gli importi stipendiali.</p>
+</section>
+</div>
+
+<div id="settings" class="pagina hidden">
+<section>
+<h2>Configurazione orario</h2>
+<div id="conf"></div>
+<button class="green full" onclick="render()">Aggiorna calcoli</button>
+</section>
+<section>
+<h2>Backup dei dati</h2>
+<button class="full" onclick="backup()">Esporta tutti i dati</button>
+<label>Importa backup JSON</label>
+<input type="file" accept=".json,application/json" onchange="restore(event)">
+<p class="note">I dati rimangono nel browser utilizzato. Per trasferirli su un altro telefono o PC usa il backup.</p>
+</section>
+<section>
+<h2>Gestione archivio</h2>
+<button class="danger full" onclick="resetAll()">Cancella tutti i dati</button>
+</section>
+</div>
+
+</main>
 
 <script>
+const KEY='turniInfermiereV3';
 const $=id=>document.getElementById(id);
-function load(key,fallback){
-try{return JSON.parse(localStorage.getItem(key))||fallback}
-catch{return fallback}
-}
-let data=load("turniData",{});
-let config=load("turniConfig",{
-M:6,P:7,N:11,R:0,F:6,MAL:6,PERM:6,ECM:6,target:156
-});
-let targets=load("turniTargets",{});
-let now=new Date();
-let year=now.getFullYear();
-let month=now.getMonth();
-let selected="";
-const editor=$("editor");
-const names={
-M:"Mattina",P:"Pomeriggio",N:"Notte",
-R:"Riposo",F:"Ferie",MAL:"Malattia",
-PERM:"Permesso",ECM:"Formazione"
+const defaults={
+weekly:36,
+before:5,
+after:10,
+patron:'11-25',
+mIn:'07:00',
+mOut:'14:00',
+pIn:'14:00',
+pOut:'21:00',
+nIn:'21:00',
+nOut:'07:00'
 };
-function monthKey(){
-return year+"-"+String(month+1).padStart(2,"0")
+let db;
+try{
+db=JSON.parse(localStorage.getItem(KEY))||{};
+}catch(e){db={}}
+db.config={...defaults,...db.config};
+db.days=db.days||{};
+db.months=db.months||{};
+
+const today=new Date();
+const pad=n=>String(n).padStart(2,'0');
+const dateKey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+$('mese').value=dateKey(today).slice(0,7);
+$('giorno').value=dateKey(today);
+
+function save(){
+try{
+localStorage.setItem(KEY,JSON.stringify(db));
+}catch(e){
+alert('Salvataggio non riuscito. Esporta un backup.');
 }
-function dateKey(day){
-return monthKey()+"-"+String(day).padStart(2,"0")
 }
-function move(n){
-let d=new Date(year,month+n,1);
-year=d.getFullYear();
-month=d.getMonth();
-render()
+
+function month(){
+const k=$('mese').value;
+if(!db.months[k])db.months[k]={};
+return db.months[k];
 }
+
+function num(v){
+return Number(String(v??0).replace(',','.'))||0;
+}
+
+function mins(v){
+if(typeof v==='number')return Math.round(v*60);
+let s=String(v||'0').trim();
+let sign=s.startsWith('-')?-1:1;
+s=s.replace(/^[-+]/,'');
+if(s.includes(':')){
+let a=s.split(':');
+return sign*(Math.abs(num(a[0]))*60+num(a[1]));
+}
+return sign*Math.round(num(s)*60);
+}
+
+function fmt(n){
+n=Math.round(n||0);
+return (n<0?'-':'')+pad(Math.floor(Math.abs(n)/60))+':'+pad(Math.abs(n)%60);
+}
+
+function esc(v){
+return String(v??'').replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;',
+'"':'&quot;',"'":'&#39;'
+}[c]));
+}
+
+function duration(a,b){
+if(!a||!b)return 0;
+let x=mins(b)-mins(a);
+return x<0?x+1440:x;
+}
+
+function shiftTime(t,delta){
+let n=(mins(t)+delta+1440)%1440;
+return fmt(n);
+}
+
+function page(id){
+document.querySelectorAll('.pagina').forEach(p=>p.classList.add('hidden'));
+$(id).classList.remove('hidden');
+render();
+}
+
+function easter(y){
+let a=y%19,b=Math.floor(y/100),c=y%100,
+d=Math.floor(b/4),e=b%4,
+f=Math.floor((b+8)/25),
+g=Math.floor((b-f+1)/3),
+h=(19*a+b-d-g+15)%30,
+i=Math.floor(c/4),k=c%4,
+l=(32+2*e+2*i-h-k)%7,
+m=Math.floor((a+11*h+22*l)/451),
+mo=Math.floor((h+l-7*m+114)/31),
+da=(h+l-7*m+114)%31+1;
+return new Date(y,mo-1,da);
+}
+
+function holiday(d){
+let k=dateKey(d).slice(5);
+let fixed={
+'01-01':'Capodanno',
+'01-06':'Epifania',
+'04-25':'Liberazione',
+'05-01':'Festa del lavoro',
+'06-02':'Repubblica',
+'08-15':'Ferragosto',
+'10-04':'San Francesco',
+'11-01':'Ognissanti',
+'12-08':'Immacolata',
+'12-25':'Natale',
+'12-26':'Santo Stefano'
+};
+if(k==='10-04'&&d.getFullYear()<2026)delete fixed[k];
+if(k===db.config.patron)return 'Santo patrono';
+if(fixed[k])return fixed[k];
+let p=easter(d.getFullYear());
+if(dateKey(p)===dateKey(d))return 'Pasqua';
+p.setDate(p.getDate()+1);
+if(dateKey(p)===dateKey(d))return 'Pasquetta';
+return d.getDay()===0?'Domenica':'';
+}
+
+function dates(){
+let [y,m]=$('mese').value.split('-').map(Number);
+let arr=[];
+for(let i=1;i<=new Date(y,m,0).getDate();i++){
+arr.push(new Date(y,m-1,i));
+}
+return arr;
+}
+
+function totals(){
+let t={debt:0,ordinary:0,just:0,extra:0,
+vest:0,ecc:0,nights:0,worked:0,
+festDays:0,festWorked:0};
+dates().forEach(d=>{
+let h=holiday(d);
+if(!h)t.debt+=num(db.config.weekly)*60/6;
+else t.festDays++;
+let r=db.days[dateKey(d)];
+if(!r)return;
+let o=mins(r.ordinarie);
+t.ordinary+=o;
+t.just+=mins(r.giustOre);
+t.extra+=mins(r.straord);
+t.vest+=mins(r.vest);
+t.ecc+=mins(r.eccedenti);
+if(r.tipo==='N')t.nights++;
+if(r.entrata&&r.uscita)t.worked++;
+if(h&&o>0)t.festWorked++;
+});
+let m=month();
+if(m.debito!==undefined&&m.debito!=='')
+t.debt=mins(m.debito);
+t.credit=t.ordinary+t.just+mins(m.correzione);
+t.balance=t.credit-t.debt;
+t.previous=mins(m.precedente);
+t.total=t.balance+t.previous;
+return t;
+}
+
+function metric(label,value){
+return '<div class="metric"><small>'+label+
+'</small><strong>'+value+'</strong></div>';
+}
+
+function field(key,label,value,type='text'){
+return '<label>'+label+'</label><input type="'+type+
+'" value="'+esc(value)+'" onchange="setMonth(\''+
+key+'\',this.value)">';
+}
+
+function setMonth(key,value){
+month()[key]=value;
+save();
+render();
+}
+
+function mf(key,label,def=''){
+return field(key,label,month()[key]??def);
+}
+
+function preset(){
+let t=$('tipo').value,c=db.config;
+let shift={
+M:[c.mIn,c.mOut],
+P:[c.pIn,c.pOut],
+N:[c.nIn,c.nOut]
+}[t];
+$('straord').value='00:00';
+$('eccedenti').value='00:00';
+$('giustOre').value='00:00';
+$('giust').value='';
+if(shift){
+$('entrata').value=shiftTime(shift[0],-num(c.before));
+$('uscita').value=shiftTime(shift[1],num(c.after));
+$('ordinarie').value=fmt(duration(...shift));
+$('vest').value=fmt(num(c.before)+num(c.after));
+}else{
+$('entrata').value='';
+$('uscita').value='';
+$('ordinarie').value='00:00';
+$('vest').value='00:00';
+if(['F','FS','MAL','PER','VIS','REC','ECM'].includes(t))
+$('giustOre').value=fmt(num(c.weekly)*10);
+let codes={F:'0FERI',FS:'0RFS',PER:'2PGRA',VIS:'VMH'};
+$('giust').value=codes[t]||'';
+}
+}
+
+const turnFields=['tipo','entrata','uscita','ordinarie',
+'vest','straord','eccedenti','giustOre','giust','noteTurno'];
+
+function saveTurno(){
+let d=$('giorno').value;
+if(!d)return alert('Seleziona la data');
+let r={};
+turnFields.forEach(k=>r[k]=$(k).value);
+if(Boolean(r.entrata)!==Boolean(r.uscita))
+return alert('Inserisci entrambe le timbrature');
+for(let k of ['ordinarie','vest','straord','eccedenti','giustOre']){
+let v=r[k].trim();
+if(v&&!/^\d+:[0-5]\d$/.test(v))
+return alert('Usa il formato HH:MM per '+k);
+r[k]=fmt(mins(v));
+}
+db.days[d]=r;
+$('mese').value=d.slice(0,7);
+save();
+render();
+alert('Turno salvato');
+}
+
+function loadTurno(){
+let r=db.days[$('giorno').value];
+if(!r){
+$('tipo').value='M';
+$('noteTurno').value='';
+preset();
+return;
+}
+turnFields.forEach(k=>$(k).value=r[k]??'');
+}
+
+function editDay(d){
+page('turni');
+$('giorno').value=d;
+loadTurno();
+window.scrollTo(0,0);
+}
+
+$('giorno').addEventListener('change',loadTurno);
+
+function deleteTurno(){
+if(confirm('Eliminare il turno selezionato?')){
+delete db.days[$('giorno').value];
+save();render();loadTurno();
+}
+}
+
+function renderCalendar(){
+let s='<table><tr><th>Data</th><th>Turno</th><th>Entrata</th><th>Uscita</th><th>Ore</th><th></th></tr>';
+dates().forEach(d=>{
+let k=dateKey(d),r=db.days[k]||{},h=holiday(d);
+s+='<tr class="'+(h?'festivo':'')+'"><td>'+
+d.toLocaleDateString('it-IT',{weekday:'short',day:'2-digit'})+
+'</td><td>'+esc(r.tipo||'—')+'</td><td>'+
+esc(r.entrata||'—')+'</td><td>'+esc(r.uscita||'—')+
+'</td><td>'+fmt(mins(r.ordinarie)+mins(r.giustOre))+
+'</td><td><button onclick="editDay(\''+k+
+'\')">✎</button></td></tr>';
+});
+$('calendario').innerHTML=s+'</table>';
+}
+
+function renderCart(t){
+let s='<table><tr><th>GG</th><th>Timbrature</th><th>Giustificativi</th><th>Ore lav.</th><th>H ecc.</th><th>VEST</th><th>1006P</th></tr>';
+dates().forEach(d=>{
+let k=dateKey(d),r=db.days[k]||{},h=holiday(d);
+s+='<tr class="'+(h?'festivo':'')+'"><td>'+
+pad(d.getDate())+' '+d.toLocaleDateString('it-IT',{weekday:'short'})+
+'</td><td>'+esc(r.entrata?'E '+r.entrata:'')+' '+
+esc(r.uscita?'U '+r.uscita:'')+'</td><td>'+
+esc(r.giust||h||r.tipo||'')+
+'</td><td>'+fmt(mins(r.ordinarie)+mins(r.giustOre))+
+'</td><td>'+fmt(mins(r.eccedenti))+
+'</td><td>'+fmt(mins(r.vest))+
+'</td><td>'+fmt(mins(r.straord))+'</td></tr>';
+});
+s+='<tr><th colspan="3">Totale</th><th>'+
+fmt(t.ordinary+t.just)+'</th><th>'+fmt(t.ecc)+
+'</th><th>'+fmt(t.vest)+'</th><th>'+fmt(t.extra)+'</th></tr></table>';
+$('tabCartellino').innerHTML=s;
+$('cartRiep').innerHTML=
+'<p>Debito mensile: <b>'+fmt(t.debt)+'</b></p>'+
+'<p>Ore rese: <b>'+fmt(t.credit)+'</b></p>'+
+'<p>Saldo mese: <b>'+fmt(t.balance)+'</b></p>'+
+'<p>Saldo precedente: <b>'+fmt(t.previous)+'</b></p>'+
+'<p>Saldo complessivo: <b>'+fmt(t.total)+'</b></p>'+
+'<p>Buoni pasto: '+esc(month().buoni||0)+'</p>';
+}
+
+function extraResidual(prefix,automatic){
+let m=month();
+let earned=m[prefix+'Manual']!==undefined&&
+m[prefix+'Manual']!==''?
+mins(m[prefix+'Manual']):automatic;
+return mins(m[prefix+'Prev'])+earned-
+mins(m[prefix+'Comp'])-mins(m[prefix+'Paid']);
+}
+
+function extraBlock(prefix,automatic){
+return mf(prefix+'Prev','Residuo precedente (HH:MM)','00:00')+
+'<p>Timbrato da turni: <b>'+fmt(automatic)+'</b></p>'+
+mf(prefix+'Manual','Timbrato riconosciuto – correzione facoltativa')+
+mf(prefix+'Comp','Compensato (HH:MM)','00:00')+
+mf(prefix+'Paid','Pagato (HH:MM)','00:00')+
+'<div class="metric">Totale residuo<strong>'+
+fmt(extraResidual(prefix,automatic))+'</strong></div>';
+}
+
+const absences=[
+['0FERI','Ferie','giorni'],
+['0RFS','Festività soppresse','giorni'],
+['2PGRA','Permessi motivi personali','ore'],
+['VM10','Visita medica 100%','ore'],
+['VMH','Visita medica ad ore','ore'],
+['2PAGG','Giustificativo 2PAGG','ore'],
+['MAL','Malattia','giorni'],
+['104','Permessi legge 104','ore'],
+['ECM','Formazione','ore'],
+['ALT','Altri permessi','ore']
+];
+
+function absValues(code){
+let m=month(),p='abs_'+code+'_';
+let ap=num(m[p+'ap']),ac=num(m[p+'ac']),
+fp=num(m[p+'fp']),fc=num(m[p+'fc']);
+return {ap,ac,fp,fc,rp:ap-fp,rc:ac-fc,
+total:ap+ac-fp-fc};
+}
+
+function renderAbs(){
+let html='';
+absences.forEach(([code,name,unit])=>{
+let p='abs_'+code+'_',a=absValues(code);
+html+='<h3>'+code+' – '+name+' ('+unit+')</h3>'+
+'<div class="grid">'+
+'<div>'+mf(p+'month','Fruito nel mese','0')+'</div>'+
+'<div>'+mf(p+'ap','Competenza anno precedente','0')+'</div>'+
+'<div>'+mf(p+'ac','Competenza anno corrente','0')+'</div>'+
+'<div>'+mf(p+'fp','Fruito anno precedente','0')+'</div>'+
+'<div>'+mf(p+'fc','Fruito anno corrente','0')+'</div>'+
+'</div><p>Residuo AP: <b>'+a.rp+'</b> · Residuo AC: <b>'+
+a.rc+'</b></p><div class="metric">Residuo totale<strong>'+
+a.total+' '+unit+'</strong></div><hr>';
+});
+$('tabAssenze').innerHTML=html;
+}
+
+function renderInd(){
+let fields=[
+['buoni','Buoni pasto del mese'],
+['festOre','Indennità festiva – ore HH:MM'],
+['festNum','Numero festività indennizzate'],
+['festRid','Festività ridotte'],
+['notNum','Numero notti indennizzate'],
+['notOre','Indennità notturna – ore HH:MM'],
+['indps','INDPS – indennità presenza PS'],
+['indtu','INDTU – indennità turno'],
+['iprea','IPREA'],
+['indPres','Altre indennità di presenza'],
+['ps79','Indennità Pronto Soccorso art. 79'],
+['repTurni','Turni di reperibilità'],
+['repOre','Ore reperibilità'],
+['repMagg','Ore maggiorazione reperibilità'],
+['liquidato','Liquidato nel mese'],
+['indNote','Note sulle indennità']
+];
+$('indFields').innerHTML=fields.map(f=>mf(...f)).join('');
+}
+
+function setConfig(key,value){
+db.config[key]=value;
+save();
+}
+
+function configField(k,label,type='text'){
+return '<label>'+label+'</label><input type="'+type+
+'" value="'+esc(db.config[k])+
+'" onchange="setConfig(\''+k+'\',this.value)">';
+}
+
 function render(){
-$("month").textContent=new Date(year,month,1)
-.toLocaleDateString("it-IT",{month:"long",year:"numeric"});
-let c=$("calendar");
-c.innerHTML="";
-["Lun","Mar","Mer","Gio","Ven","Sab","Dom"].forEach(w=>{
-let e=document.createElement("div");
-e.className="week";e.textContent=w;c.appendChild(e)
+if(!$('mese').value)return;
+let t=totals();
+$('riepilogo').innerHTML=
+metric('Debito mensile',fmt(t.debt))+
+metric('Ore rese',fmt(t.credit))+
+metric('Saldo mese',fmt(t.balance))+
+metric('Saldo precedente',fmt(t.previous))+
+metric('Saldo complessivo',fmt(t.total))+
+metric('Straordinari 1006P',fmt(t.extra))+
+metric('Vestizione / consegne',fmt(t.vest))+
+metric('Ore eccedenti',fmt(t.ecc))+
+metric('Turni notturni',t.nights)+
+metric('Turni lavorati',t.worked)+
+metric('Festivi lavorati',t.festWorked)+
+metric('Domeniche e festivi',t.festDays);
+
+$('saldi').innerHTML=
+mf('precedente','Saldo mese precedente (HH:MM)','00:00')+
+mf('debito','Debito mensile manuale – lascia vuoto per automatico')+
+mf('correzione','Correzione ore rese (+/- HH:MM)','00:00')+
+mf('buoni','Buoni pasto','0');
+
+renderCalendar();
+renderCart(t);
+$('extra1006').innerHTML=extraBlock('extra',t.extra);
+$('extraVest').innerHTML=extraBlock('vest',t.vest);
+
+$('fasce').innerHTML=
+mf('fascia1','Fascia 1 (HH:MM)')+
+mf('fascia2','Fascia 2 (HH:MM)')+
+mf('fascia3','Fascia 3 (HH:MM)')+
+mf('fascia4','Fascia 4 (HH:MM)')+
+mf('liquidato','Liquidato nel mese');
+
+renderAbs();
+renderInd();
+
+$('conf').innerHTML=
+configField('weekly','Ore settimanali','number')+
+configField('before','Vestizione prima del turno (minuti)','number')+
+configField('after','Consegne dopo il turno (minuti)','number')+
+configField('patron','Santo patrono (MM-GG)')+
+configField('mIn','Mattina – inizio','time')+
+configField('mOut','Mattina – fine','time')+
+configField('pIn','Pomeriggio – inizio','time')+
+configField('pOut','Pomeriggio – fine','time')+
+configField('nIn','Notte – inizio','time')+
+configField('nOut','Notte – fine','time');
+}
+
+function carry(){
+if(!confirm('Riportare i saldi al mese successivo? I relativi saldi iniziali saranno sovrascritti.'))return;
+let [y,m]=$('mese').value.split('-').map(Number);
+let next=dateKey(new Date(y,m,1)).slice(0,7);
+let t=totals();
+let n=db.months[next]||{};
+n.precedente=fmt(t.total);
+n.extraPrev=fmt(extraResidual('extra',t.extra));
+n.vestPrev=fmt(extraResidual('vest',t.vest));
+absences.forEach(([code])=>{
+let p='abs_'+code+'_',a=absValues(code);
+if(m===12){
+n[p+'ap']=a.total;
+n[p+'ac']=0;
+n[p+'fp']=0;
+n[p+'fc']=0;
+}else{
+n[p+'ap']=a.ap;
+n[p+'ac']=a.ac;
+n[p+'fp']=a.fp;
+n[p+'fc']=a.fc;
+}
 });
-let first=(new Date(year,month,1).getDay()+6)%7;
-for(let i=0;i<first;i++)c.appendChild(document.createElement("div"));
-let count=new Date(year,month+1,0).getDate();
-let worked=0,credited=0,nights=0,holidays=0,sick=0,permits=0,training=0;
-for(let day=1;day<=count;day++){
-let key=dateKey(day);
-let item=data[key]||{};
-let e=document.createElement("div");
-e.className="day "+(item.type||"");
-e.textContent=day;
-let span=document.createElement("span");
-span.className="code";
-span.textContent=item.type||"";
-e.appendChild(span);
-e.onclick=()=>openDay(key);
-c.appendChild(e);
-let h=Number(item.hours)||0;
-if(["M","P","N"].includes(item.type))worked+=h;
-if(item.type&&item.type!=="R")credited+=h;
-if(item.type==="N")nights++;
-if(item.type==="F")holidays++;
-if(item.type==="MAL")sick++;
-if(item.type==="PERM")permits++;
-if(item.type==="ECM")training+=h;
+db.months[next]=n;
+save();
+alert('Saldi riportati a '+next+
+(m===12?'. Verifica le nuove competenze annuali.':''));
 }
-let target=targets[monthKey()]??config.target;
-$("worked").textContent=worked.toFixed(1);
-$("credited").textContent=credited.toFixed(1);
-$("balance").textContent=(credited-target).toFixed(1);
-$("nights").textContent=nights;
-$("holidays").textContent=holidays;
-$("sick").textContent=sick;
-$("permits").textContent=permits;
-$("training").textContent=training.toFixed(1);
-renderSettings()
-}
-function openDay(key){
-selected=key;
-let item=data[key]||{};
-$("selectedDate").textContent=key.split("-").reverse().join("/");
-$("shift").value=item.type||"";
-$("hours").value=item.hours??0;
-$("notes").value=item.notes||"";
-editor.showModal()
-}
-function setHours(){
-$("hours").value=config[$("shift").value]||0
-}
-function saveDay(){
-let type=$("shift").value;
-let hours=Number($("hours").value);
-if(!Number.isFinite(hours)||hours<0||hours>24){
-alert("Inserisci un numero di ore valido.");return
-}
-if(!type)delete data[selected];
-else data[selected]={
-type:type,hours:type==="R"?0:hours,notes:$("notes").value
-};
-localStorage.setItem("turniData",JSON.stringify(data));
-editor.close();render()
-}
-function renderSettings(){
-let box=$("settings");
-box.innerHTML="";
-Object.keys(names).concat("target").forEach(k=>{
-let row=document.createElement("div");
-row.className="field";
-let label=document.createElement("label");
-label.textContent=k==="target"?"Debito ore del mese":names[k];
-let input=document.createElement("input");
-input.type="number";input.min="0";input.step="0.1";
-input.id="cfg_"+k;
-input.value=k==="target"?(targets[monthKey()]??config.target):config[k];
-row.append(label,input);box.appendChild(row)
-})
-}
-function saveSettings(){
-for(let k of Object.keys(names).concat("target")){
-let v=Number($("cfg_"+k).value);
-if(!Number.isFinite(v)||v<0||(k!=="target"&&v>24)){
-alert("Controlla le ore inserite.");return
-}
-}
-Object.keys(names).forEach(k=>{
-config[k]=Number($("cfg_"+k).value)
-});
-targets[monthKey()]=Number($("cfg_target").value);
-localStorage.setItem("turniConfig",JSON.stringify(config));
-localStorage.setItem("turniTargets",JSON.stringify(targets));
-render();alert("Impostazioni salvate")
-}
+
 function backup(){
-let blob=new Blob([JSON.stringify({data,config,targets},null,2)],{type:"application/json"});
+let blob=new Blob([JSON.stringify(db,null,2)],
+{type:'application/json'});
 let url=URL.createObjectURL(blob);
-let a=document.createElement("a");
-a.href=url;a.download="backup-turni.json";a.click();
-URL.revokeObjectURL(url)
+let a=document.createElement('a');
+a.href=url;
+a.download='turni-infermiere-backup-'+dateKey(new Date())+'.json';
+a.click();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-render()
+
+function restore(e){
+let f=e.target.files[0];
+if(!f)return;
+let reader=new FileReader();
+reader.onload=()=>{
+try{
+let x=JSON.parse(reader.result);
+if(!x.config||!x.days||!x.months)
+throw new Error('Formato non valido');
+if(!confirm('Sostituire tutti i dati con il backup?'))return;
+db=x;
+db.config={...defaults,...db.config};
+save();render();loadTurno();
+alert('Backup importato');
+}catch(err){alert('Backup non valido')}
+};
+reader.readAsText(f);
+}
+
+function resetAll(){
+if(confirm('Cancellare definitivamente tutti i dati di questa versione?')){
+localStorage.removeItem(KEY);
+location.reload();
+}
+}
+
+render();
+loadTurno();
 </script>
 </body>
 </html>
-
