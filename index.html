@@ -1354,5 +1354,520 @@ googleSave();
 
 </script>
 
+<script>
+// TURNI INFERMIERE 4.1
+// Sincronizzazione intelligente
+
+const SYNC41_KEY = 'turniGoogleLinksV41';
+
+let links41 = {};
+
+try {
+  links41 = JSON.parse(
+    localStorage.getItem(SYNC41_KEY)
+  ) || {};
+} catch(e) {}
+
+function saveLinks41() {
+  localStorage.setItem(
+    SYNC41_KEY,
+    JSON.stringify(links41)
+  );
+}
+
+function linkKey41(calendar,date) {
+  return JSON.stringify([calendar,date]);
+}
+
+function normalize41(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g,'')
+    .trim();
+}
+
+function recognize41(event) {
+
+  const s = normalize41(event.summary);
+
+  if (/^(mattina|matt|mat|m)(\s|$|[-.:])/.test(s))
+    return 'M';
+
+  if (/^(pomeriggio|pom|p)(\s|$|[-.:])/.test(s))
+    return 'P';
+
+  if (/^(notte|nott|not|n)(\s|$|[-.:])/.test(s))
+    return 'N';
+
+  if (/^(riposo|rip)(\s|$|[-.:])/.test(s))
+    return 'R';
+
+  if (/^(smonto notte|smonto)(\s|$)/.test(s))
+    return 'S';
+
+  if (/^ferie(\s|$)/.test(s))
+    return 'F';
+
+  return '';
+}
+
+function eventDate41(event) {
+
+  if(event.start?.date)
+    return event.start.date;
+
+  if(!event.start?.dateTime)
+    return '';
+
+  const parts = new Intl.DateTimeFormat(
+    'en-CA',
+    {
+      timeZone:'Europe/Rome',
+      year:'numeric',
+      month:'2-digit',
+      day:'2-digit'
+    }
+  ).formatToParts(
+    new Date(event.start.dateTime)
+  );
+
+  const get = type =>
+    parts.find(p=>p.type===type)?.value;
+
+  return get('year')+'-'+
+         get('month')+'-'+
+         get('day');
+}
+
+async function events41(calendar,date) {
+
+  const base = '/calendars/'+
+    encodeURIComponent(calendar)+'/events';
+
+  let result = [];
+  let pageToken = '';
+
+  const next = googleNextDay(date);
+
+  do {
+
+    const params = new URLSearchParams({
+      timeMin:date+'T00:00:00+02:00',
+      timeMax:next+'T00:00:00+01:00',
+      singleEvents:'true',
+      showDeleted:'false',
+      maxResults:'250'
+    });
+
+    if(pageToken)
+      params.set('pageToken',pageToken);
+
+    const data = await googleRequest(
+      base+'?'+params.toString()
+    );
+
+    result.push(...(data.items || []));
+
+    pageToken = data.nextPageToken || '';
+
+  } while(pageToken);
+
+  return result.filter(
+    e=>eventDate41(e)===date
+  );
+}
+
+async function getEvent41(base,id) {
+
+  try {
+
+    const e = await googleRequest(
+      base+'/'+encodeURIComponent(id)
+    );
+
+    return e.status==='cancelled' ? null : e;
+
+  } catch(e) {
+
+    if(e.status===404 || e.status===410)
+      return null;
+
+    throw e;
+  }
+}
+
+function owned41(event,date) {
+
+  return event?.extendedProperties
+    ?.private?.turniApp===gc.installation &&
+    event?.extendedProperties
+    ?.private?.turnoData===date;
+}
+
+async function removeDuplicate41(
+  base,event,date
+) {
+
+  if(!owned41(event,date)) return;
+
+  if(confirm(
+    'Eliminare il duplicato creato dall’app?\n\n'+
+    event.summary+'\n'+date+
+    '\n\nIl vecchio evento manuale sarà conservato.'
+  )) {
+
+    await googleRequest(
+      base+'/'+encodeURIComponent(event.id),
+      'DELETE'
+    );
+
+  }
+}
+
+googleSyncDay = async function(date,calendar) {
+
+  const base = '/calendars/'+
+    encodeURIComponent(calendar)+'/events';
+
+  const key = linkKey41(calendar,date);
+  const r = db.days[date];
+
+  let linked = null;
+
+  if(links41[key]?.id) {
+
+    linked = await getEvent41(
+      base,links41[key].id
+    );
+
+    if(!linked) {
+      delete links41[key];
+      saveLinks41();
+    }
+  }
+
+  let own = await getEvent41(
+    base,googleEventId(date)
+  );
+
+  if(own && !owned41(own,date)) {
+    throw new Error(
+      'Evento non appartenente all’app'
+    );
+  }
+
+  // Eliminazione sicura
+
+  if(!r) {
+
+    if(linked && links41[key]?.manual) {
+
+      if(confirm(
+        'Il turno è collegato a un vecchio '+
+        'evento manuale.\n\n'+
+        linked.summary+'\n'+date+
+        '\n\nEliminare anche questo evento?'
+      )) {
+
+        await googleRequest(
+          base+'/'+encodeURIComponent(linked.id),
+          'DELETE'
+        );
+
+      }
+
+    } else if(linked && owned41(linked,date)) {
+
+      await googleRequest(
+        base+'/'+encodeURIComponent(linked.id),
+        'DELETE'
+      );
+
+    }
+
+    if(own && own.id!==linked?.id) {
+
+      await googleRequest(
+        base+'/'+encodeURIComponent(own.id),
+        'DELETE'
+      );
+
+    }
+
+    delete links41[key];
+    saveLinks41();
+    return;
+  }
+
+  const event = googleEvent(date,r);
+
+  // Ricerca dei vecchi turni manuali
+
+  if(!linked) {
+
+    const events = await events41(
+      calendar,date
+    );
+
+    const candidates = events.filter(e=>
+
+      e.id!==own?.id &&
+
+      !e.extendedProperties?.private?.turniApp &&
+
+      !e.recurringEventId &&
+
+      !e.recurrence &&
+
+      !(e.attendees || []).length &&
+
+      recognize41(e)===r.tipo
+
+    );
+
+    if(candidates.length>1) {
+
+      throw new Error(
+        'Più turni compatibili il '+date+
+        '. Controlla manualmente il calendario.'
+      );
+
+    }
+
+    if(candidates.length===1) {
+
+      const old = candidates[0];
+
+      const oldStart =
+        old.start?.dateTime || old.start?.date;
+
+      const oldEnd =
+        old.end?.dateTime || old.end?.date;
+
+      const accepted = confirm(
+
+        'VECCHIO TURNO TROVATO\n\n'+
+        'Data: '+date+'\n'+
+        'Titolo: '+old.summary+'\n'+
+        'Inizio precedente: '+oldStart+'\n'+
+        'Fine precedente: '+oldEnd+'\n\n'+
+        'Nuovo orario: '+
+        (r.entrata || 'Tutto il giorno')+
+        ' - '+(r.uscita || '')+'\n\n'+
+        'Aggiornare il vecchio evento '+
+        'conservando colore e annotazioni?'
+
+      );
+
+      if(!accepted) {
+
+        throw new Error(
+          'Sincronizzazione sospesa per '+date+
+          ': nessun nuovo duplicato creato'
+        );
+
+      }
+
+      linked = old;
+
+      links41[key] = {
+        id:old.id,
+        manual:true
+      };
+
+      saveLinks41();
+
+    }
+  }
+
+  // Aggiornamento evento manuale
+
+  if(linked && links41[key]?.manual) {
+
+    const previousType = recognize41(linked);
+
+    const patch = {
+
+      start:event.start,
+
+      end:event.end,
+
+      extendedProperties:{
+
+        private:{
+
+          ...(linked.extendedProperties
+             ?.private || {}),
+
+          turniApp:gc.installation,
+
+          turnoData:date
+
+        }
+
+      }
+
+    };
+
+    // Se cambia il tipo di turno,
+    // aggiorna il titolo.
+
+    if(previousType!==r.tipo) {
+
+      patch.summary=event.summary;
+
+    } else {
+
+      // Aggiorna eventuali orari
+      // presenti nel vecchio titolo.
+
+      const title = String(
+        linked.summary || ''
+      );
+
+      if(
+        r.entrata && r.uscita &&
+        /\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/
+          .test(title)
+      ) {
+
+        patch.summary = title.replace(
+          /\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/,
+          r.entrata.replace(':','.')+
+          ' - '+
+          r.uscita.replace(':','.')
+        );
+
+      }
+
+    }
+
+    await googleRequest(
+
+      base+'/'+encodeURIComponent(linked.id),
+
+      'PATCH',
+
+      patch
+
+    );
+
+    if(own && own.id!==linked.id) {
+
+      await removeDuplicate41(
+        base,own,date
+      );
+
+    }
+
+    return;
+  }
+
+  // Aggiornamento evento già creato dall'app
+
+  const target = linked || own;
+
+  if(target) {
+
+    if(!owned41(target,date)) {
+
+      throw new Error(
+        'Impossibile verificare il proprietario'
+      );
+
+    }
+
+    await googleRequest(
+
+      base+'/'+encodeURIComponent(target.id),
+
+      'PATCH',
+
+      {
+
+        summary:event.summary,
+
+        start:event.start,
+
+        end:event.end
+
+      }
+
+    );
+
+    links41[key] = {
+      id:target.id,
+      manual:false
+    };
+
+    saveLinks41();
+
+    return;
+  }
+
+  // Creazione soltanto se non esistono
+  // eventi compatibili
+
+  const created = await googleRequest(
+
+    base,
+
+    'POST',
+
+    {
+
+      ...event,
+
+      id:'ti'+crypto.randomUUID()
+        .replace(/-/g,'')
+
+    }
+
+  );
+
+  links41[key] = {
+
+    id:created.id,
+
+    manual:false
+
+  };
+
+  saveLinks41();
+
+};
+
+// Aggiornamento versione e interfaccia
+
+document.querySelector(
+  'header h1'
+).textContent = 'Turni Infermiere 4.1';
+
+document.title = 'Turni Infermiere 4.1';
+
+$('googleCalendarPanel')
+  .querySelector('p.note')
+  .textContent =
+
+  'Sincronizzazione intelligente: '+
+  'riconoscimento dei vecchi turni manuali, '+
+  'aggiornamento degli orari e rimozione '+
+  'dei duplicati previa conferma. '+
+  'Gli altri appuntamenti non vengono modificati.';
+
+const syncInfo41 = document.createElement('p');
+
+syncInfo41.className = 'note';
+
+syncInfo41.textContent =
+  'Versione 4.1 – Protezione degli eventi manuali attiva';
+
+$('googleCalendarPanel').appendChild(
+  syncInfo41
+);
+
+</script>
+
 </body>
 </html>
