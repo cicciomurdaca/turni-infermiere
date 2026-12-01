@@ -5,7 +5,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#075985">
-<title>Turni Infermiere 3.0</title>
+<title>Turni Infermiere 4.2</title>
+
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#eef3f8;color:#183047;font-family:Arial,sans-serif}
@@ -39,6 +40,9 @@ td input{min-width:80px;padding:7px}
 .note{font-size:12px;color:#64748b;line-height:1.5}
 .hidden{display:none}
 .full{width:100%}
+.colorTag{display:inline-block;padding:7px 10px;border-radius:6px;font-weight:bold}
+.legend{display:flex;align-items:center;gap:10px;margin:10px 0}
+.legend input{width:65px;height:40px;padding:3px}
 @media print{
 nav,button,.no-print{display:none!important}
 .hidden{display:block}
@@ -47,11 +51,12 @@ section{box-shadow:none}
 }
 </style>
 </head>
+
 <body>
 
 <header>
-<h1>Turni Infermiere 3.0</h1>
-<div>Presenze • Cartellino • Saldi</div>
+<h1>Turni Infermiere 4.2</h1>
+<div>Presenze • Cartellino • Saldi • Google Calendar</div>
 </header>
 
 <nav>
@@ -62,9 +67,11 @@ section{box-shadow:none}
 <button onclick="page('assenze')">Ferie e permessi</button>
 <button onclick="page('indennita')">Indennità</button>
 <button onclick="page('settings')">Impostazioni</button>
+<button onclick="page('googlePage')">Google Calendar</button>
 </nav>
 
 <main>
+
 <section>
 <label>Mese di riferimento</label>
 <input type="month" id="mese" onchange="render()">
@@ -86,6 +93,7 @@ section{box-shadow:none}
 <div id="turni" class="pagina hidden">
 <section>
 <h2>Inserisci o modifica turno</h2>
+
 <label>Data di inizio</label>
 <input type="date" id="giorno">
 
@@ -102,7 +110,9 @@ section{box-shadow:none}
 <option value="PER">Permesso</option>
 <option value="VIS">Visita medica</option>
 <option value="REC">Recupero</option>
-<option value="ECM">Formazione</option>
+<option value="ECM">Corso di aggiornamento</option>
+<option value="ART">Articolo</option>
+<option value="STR">Straordinario</option>
 <option value="ALT">Altro</option>
 </select>
 
@@ -140,12 +150,16 @@ section{box-shadow:none}
 <input id="giust" placeholder="2PGRA">
 </div>
 </div>
+
 <label>Note</label>
 <textarea id="noteTurno" rows="2"></textarea>
+
 <button class="green full" onclick="saveTurno()">Salva turno</button>
 <button class="secondary full" onclick="loadTurno()">Carica turno della data selezionata</button>
 <button class="danger full" onclick="deleteTurno()">Elimina turno selezionato</button>
+
 </section>
+
 <section>
 <h2>Calendario mensile</h2>
 <div class="scroll" id="calendario"></div>
@@ -198,11 +212,20 @@ section{box-shadow:none}
 </div>
 
 <div id="settings" class="pagina hidden">
+
 <section>
 <h2>Configurazione orario</h2>
 <div id="conf"></div>
 <button class="green full" onclick="render()">Aggiorna calcoli</button>
 </section>
+
+<section>
+<h2>Colori personalizzati</h2>
+<div id="colorFields"></div>
+<button class="secondary full" onclick="resetColors()">Ripristina colori originali</button>
+<p class="note">Google Calendar utilizza il colore disponibile più vicino a quello selezionato.</p>
+</section>
+
 <section>
 <h2>Backup dei dati</h2>
 <button class="full" onclick="backup()">Esporta tutti i dati</button>
@@ -210,17 +233,70 @@ section{box-shadow:none}
 <input type="file" accept=".json,application/json" onchange="restore(event)">
 <p class="note">I dati rimangono nel browser utilizzato. Per trasferirli su un altro telefono o PC usa il backup.</p>
 </section>
+
 <section>
 <h2>Gestione archivio</h2>
 <button class="danger full" onclick="resetAll()">Cancella tutti i dati</button>
+</section>
+
+</div>
+
+<div id="googlePage" class="pagina hidden">
+
+<section id="googleCalendarPanel">
+
+<h2>Google Calendar</h2>
+
+<p id="googleStatus">Account Google non collegato</p>
+
+<button class="green full" onclick="googleConnect()">Collega Google Calendar</button>
+
+<label>Calendario di destinazione</label>
+<select id="googleCalendar" onchange="googleSelect()">
+<option value="">Seleziona calendario</option>
+</select>
+
+<label>
+<input type="checkbox" id="googleAuto" style="width:auto" checked onchange="googlePreference()">
+Sincronizzazione automatica
+</label>
+
+<button class="full" onclick="googleSyncMonth()">Sincronizza mese selezionato</button>
+
+<button class="full" onclick="googleSyncAll()">Sincronizza tutti i turni</button>
+
+<button class="secondary full" onclick="googleDisconnect()">Scollega account Google</button>
+
+<p class="note">
+Versione 4.2 – Colori personalizzati e protezione degli eventi manuali. Gli eventi già presenti vengono collegati soltanto previa conferma.
+</p>
+
 </section>
 </div>
 
 </main>
 
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+
 <script>
+
+'use strict';
+
 const KEY='turniInfermiereV3';
+const GOOGLE_KEY='turniGoogleSyncV1';
+const SYNC41_KEY='turniGoogleLinksV41';
+const COLOR_KEY='turniColoriV42';
+
 const $=id=>document.getElementById(id);
+
+function readStorage(key,fallback){
+try{
+return JSON.parse(localStorage.getItem(key))||fallback;
+}catch(e){
+return fallback;
+}
+}
+
 const defaults={
 weekly:36,
 before:5,
@@ -233,17 +309,61 @@ pOut:'21:00',
 nIn:'21:00',
 nOut:'07:00'
 };
-let db;
-try{
-db=JSON.parse(localStorage.getItem(KEY))||{};
-}catch(e){db={}}
+
+const colorDefaults={
+turno:'#00AF60',
+corsi:'#1952CC',
+ferie:'#D66BE5',
+straordinari:'#59CE10',
+altro:'#9E9E9E'
+};
+
+const names={
+M:'Mattina',
+P:'Pomeriggio',
+N:'Notte',
+R:'Riposo',
+S:'Smonto notte',
+F:'Ferie',
+FS:'Festività soppressa',
+MAL:'Malattia',
+PER:'Permesso',
+VIS:'Visita medica',
+REC:'Recupero',
+ECM:'Corso di aggiornamento',
+ART:'Articolo',
+STR:'Straordinario',
+ALT:'Altro'
+};
+
+let db=readStorage(KEY,{});
 db.config={...defaults,...db.config};
 db.days=db.days||{};
 db.months=db.months||{};
 
+let colors={
+...colorDefaults,
+...readStorage(COLOR_KEY,{})
+};
+
+let gc=readStorage(GOOGLE_KEY,{});
+let links41=readStorage(SYNC41_KEY,{});
+
+gc.installation=gc.installation||
+crypto.randomUUID().replace(/-/g,'');
+
+gc.calendar=gc.calendar||'';
+gc.auto=gc.auto!==false;
+gc.pending=gc.pending||{};
+
 const today=new Date();
 const pad=n=>String(n).padStart(2,'0');
-const dateKey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+
+const dateKey=d=>
+d.getFullYear()+'-'+
+pad(d.getMonth()+1)+'-'+
+pad(d.getDate());
+
 $('mese').value=dateKey(today).slice(0,7);
 $('giorno').value=dateKey(today);
 
@@ -252,6 +372,7 @@ try{
 localStorage.setItem(KEY,JSON.stringify(db));
 }catch(e){
 alert('Salvataggio non riuscito. Esporta un backup.');
+throw e;
 }
 }
 
@@ -279,13 +400,18 @@ return sign*Math.round(num(s)*60);
 
 function fmt(n){
 n=Math.round(n||0);
-return (n<0?'-':'')+pad(Math.floor(Math.abs(n)/60))+':'+pad(Math.abs(n)%60);
+return (n<0?'-':'')+
+pad(Math.floor(Math.abs(n)/60))+':'+
+pad(Math.abs(n)%60);
 }
 
 function esc(v){
 return String(v??'').replace(/[&<>"']/g,c=>({
-'&':'&amp;','<':'&lt;','>':'&gt;',
-'"':'&quot;',"'":'&#39;'
+'&':'&amp;',
+'<':'&lt;',
+'>':'&gt;',
+'"':'&quot;',
+"'":'&#39;'
 }[c]));
 }
 
@@ -301,7 +427,8 @@ return fmt(n);
 }
 
 function page(id){
-document.querySelectorAll('.pagina').forEach(p=>p.classList.add('hidden'));
+document.querySelectorAll('.pagina')
+.forEach(p=>p.classList.add('hidden'));
 $(id).classList.remove('hidden');
 render();
 }
@@ -335,13 +462,20 @@ let fixed={
 '12-25':'Natale',
 '12-26':'Santo Stefano'
 };
-if(k==='10-04'&&d.getFullYear()<2026)delete fixed[k];
+if(k==='10-04'&&d.getFullYear()<2026)
+delete fixed[k];
+
 if(k===db.config.patron)return 'Santo patrono';
 if(fixed[k])return fixed[k];
+
 let p=easter(d.getFullYear());
+
 if(dateKey(p)===dateKey(d))return 'Pasqua';
+
 p.setDate(p.getDate()+1);
+
 if(dateKey(p)===dateKey(d))return 'Pasquetta';
+
 return d.getDay()===0?'Domenica':'';
 }
 
@@ -355,32 +489,45 @@ return arr;
 }
 
 function totals(){
-let t={debt:0,ordinary:0,just:0,extra:0,
+let t={
+debt:0,ordinary:0,just:0,extra:0,
 vest:0,ecc:0,nights:0,worked:0,
-festDays:0,festWorked:0};
+festDays:0,festWorked:0
+};
+
 dates().forEach(d=>{
 let h=holiday(d);
+
 if(!h)t.debt+=num(db.config.weekly)*60/6;
 else t.festDays++;
+
 let r=db.days[dateKey(d)];
+
 if(!r)return;
+
 let o=mins(r.ordinarie);
+
 t.ordinary+=o;
 t.just+=mins(r.giustOre);
 t.extra+=mins(r.straord);
 t.vest+=mins(r.vest);
 t.ecc+=mins(r.eccedenti);
+
 if(r.tipo==='N')t.nights++;
 if(r.entrata&&r.uscita)t.worked++;
 if(h&&o>0)t.festWorked++;
 });
+
 let m=month();
+
 if(m.debito!==undefined&&m.debito!=='')
 t.debt=mins(m.debito);
+
 t.credit=t.ordinary+t.just+mins(m.correzione);
 t.balance=t.credit-t.debt;
 t.previous=mins(m.precedente);
 t.total=t.balance+t.previous;
+
 return t;
 }
 
@@ -405,66 +552,183 @@ function mf(key,label,def=''){
 return field(key,label,month()[key]??def);
 }
 
+function category(tipo){
+if(['M','P','N','R','S'].includes(tipo))
+return 'turno';
+
+if(tipo==='ECM')return 'corsi';
+
+if(['F','FS','PER','REC','ART'].includes(tipo))
+return 'ferie';
+
+if(tipo==='STR')return 'straordinari';
+
+return 'altro';
+}
+
+function colorFor(tipo){
+const c=colors[category(tipo)];
+return /^#[0-9a-f]{6}$/i.test(c||'')?
+c:colorDefaults[category(tipo)];
+}
+
+function textColor(hex){
+const r=parseInt(hex.slice(1,3),16);
+const g=parseInt(hex.slice(3,5),16);
+const b=parseInt(hex.slice(5,7),16);
+return (r*299+g*587+b*114)/1000>150?
+'#172033':'#ffffff';
+}
+
+function renderColors(){
+const fields=[
+['turno','Turni ordinari'],
+['corsi','Corsi di aggiornamento'],
+['ferie','Ferie, articoli e recuperi'],
+['straordinari','Straordinari'],
+['altro','Altre attività']
+];
+
+$('colorFields').innerHTML=fields.map(
+([key,label])=>
+'<div class="legend">'+
+'<input type="color" value="'+
+esc(colors[key])+
+'" onchange="setColor(\''+key+'\',this.value)">'+
+'<span>'+label+'</span></div>'
+).join('');
+}
+
+function setColor(key,value){
+if(!/^#[0-9a-f]{6}$/i.test(value))return;
+colors[key]=value;
+localStorage.setItem(COLOR_KEY,JSON.stringify(colors));
+render();
+}
+
+function resetColors(){
+colors={...colorDefaults};
+localStorage.setItem(COLOR_KEY,JSON.stringify(colors));
+render();
+}
+
 function preset(){
 let t=$('tipo').value,c=db.config;
+
 let shift={
 M:[c.mIn,c.mOut],
 P:[c.pIn,c.pOut],
 N:[c.nIn,c.nOut]
 }[t];
+
 $('straord').value='00:00';
 $('eccedenti').value='00:00';
 $('giustOre').value='00:00';
 $('giust').value='';
+
 if(shift){
+
 $('entrata').value=shiftTime(shift[0],-num(c.before));
 $('uscita').value=shiftTime(shift[1],num(c.after));
 $('ordinarie').value=fmt(duration(...shift));
 $('vest').value=fmt(num(c.before)+num(c.after));
+
 }else{
+
 $('entrata').value='';
 $('uscita').value='';
 $('ordinarie').value='00:00';
 $('vest').value='00:00';
+
 if(['F','FS','MAL','PER','VIS','REC','ECM'].includes(t))
 $('giustOre').value=fmt(num(c.weekly)*10);
-let codes={F:'0FERI',FS:'0RFS',PER:'2PGRA',VIS:'VMH'};
+
+let codes={
+F:'0FERI',
+FS:'0RFS',
+PER:'2PGRA',
+VIS:'VMH',
+ECM:'ECM'
+};
+
 $('giust').value=codes[t]||'';
-}
+
 }
 
-const turnFields=['tipo','entrata','uscita','ordinarie',
-'vest','straord','eccedenti','giustOre','giust','noteTurno'];
+$('tipo').style.backgroundColor=colorFor(t);
+$('tipo').style.color=textColor(colorFor(t));
+
+}
+
+const turnFields=[
+'tipo','entrata','uscita','ordinarie',
+'vest','straord','eccedenti','giustOre',
+'giust','noteTurno'
+];
 
 function saveTurno(){
+
 let d=$('giorno').value;
+
 if(!d)return alert('Seleziona la data');
+
 let r={};
+
 turnFields.forEach(k=>r[k]=$(k).value);
+
 if(Boolean(r.entrata)!==Boolean(r.uscita))
 return alert('Inserisci entrambe le timbrature');
-for(let k of ['ordinarie','vest','straord','eccedenti','giustOre']){
+
+if(r.entrata&&r.entrata===r.uscita)
+return alert('Entrata e uscita non possono coincidere');
+
+for(let k of [
+'ordinarie','vest','straord',
+'eccedenti','giustOre'
+]){
+
 let v=r[k].trim();
+
 if(v&&!/^\d+:[0-5]\d$/.test(v))
 return alert('Usa il formato HH:MM per '+k);
+
 r[k]=fmt(mins(v));
+
 }
+
 db.days[d]=r;
+
 $('mese').value=d.slice(0,7);
+
 save();
 render();
+
+googleQueue(d);
+
+if(gc.auto&&gc.calendar)googleFlush();
+
 alert('Turno salvato');
+
 }
 
 function loadTurno(){
+
 let r=db.days[$('giorno').value];
+
 if(!r){
+
 $('tipo').value='M';
 $('noteTurno').value='';
 preset();
 return;
+
 }
+
 turnFields.forEach(k=>$(k).value=r[k]??'');
+
+$('tipo').style.backgroundColor=colorFor(r.tipo);
+$('tipo').style.color=textColor(colorFor(r.tipo));
+
 }
 
 function editDay(d){
@@ -477,45 +741,89 @@ window.scrollTo(0,0);
 $('giorno').addEventListener('change',loadTurno);
 
 function deleteTurno(){
-if(confirm('Eliminare il turno selezionato?')){
-delete db.days[$('giorno').value];
-save();render();loadTurno();
-}
+
+const date=$('giorno').value;
+
+if(!db.days[date])return;
+
+if(!confirm('Eliminare il turno selezionato?'))return;
+
+delete db.days[date];
+
+save();
+render();
+loadTurno();
+
+googleQueue(date);
+
+if(gc.auto&&gc.calendar)googleFlush();
+
 }
 
 function renderCalendar(){
+
 let s='<table><tr><th>Data</th><th>Turno</th><th>Entrata</th><th>Uscita</th><th>Ore</th><th></th></tr>';
+
 dates().forEach(d=>{
+
 let k=dateKey(d),r=db.days[k]||{},h=holiday(d);
+
+let tag=r.tipo?
+'<span class="colorTag" style="background:'+
+colorFor(r.tipo)+';color:'+textColor(colorFor(r.tipo))+'">'+
+esc(names[r.tipo]||r.tipo)+'</span>':'—';
+
 s+='<tr class="'+(h?'festivo':'')+'"><td>'+
-d.toLocaleDateString('it-IT',{weekday:'short',day:'2-digit'})+
-'</td><td>'+esc(r.tipo||'—')+'</td><td>'+
-esc(r.entrata||'—')+'</td><td>'+esc(r.uscita||'—')+
-'</td><td>'+fmt(mins(r.ordinarie)+mins(r.giustOre))+
+d.toLocaleDateString('it-IT',{
+weekday:'short',day:'2-digit'
+})+
+'</td><td>'+tag+'</td><td>'+
+esc(r.entrata||'—')+'</td><td>'+
+esc(r.uscita||'—')+
+'</td><td>'+
+fmt(mins(r.ordinarie)+mins(r.giustOre))+
 '</td><td><button onclick="editDay(\''+k+
 '\')">✎</button></td></tr>';
+
 });
+
 $('calendario').innerHTML=s+'</table>';
+
 }
 
 function renderCart(t){
+
 let s='<table><tr><th>GG</th><th>Timbrature</th><th>Giustificativi</th><th>Ore lav.</th><th>H ecc.</th><th>VEST</th><th>1006P</th></tr>';
+
 dates().forEach(d=>{
+
 let k=dateKey(d),r=db.days[k]||{},h=holiday(d);
+
 s+='<tr class="'+(h?'festivo':'')+'"><td>'+
-pad(d.getDate())+' '+d.toLocaleDateString('it-IT',{weekday:'short'})+
-'</td><td>'+esc(r.entrata?'E '+r.entrata:'')+' '+
-esc(r.uscita?'U '+r.uscita:'')+'</td><td>'+
+pad(d.getDate())+' '+
+d.toLocaleDateString('it-IT',{weekday:'short'})+
+'</td><td>'+
+esc(r.entrata?'E '+r.entrata:'')+' '+
+esc(r.uscita?'U '+r.uscita:'')+
+'</td><td>'+
 esc(r.giust||h||r.tipo||'')+
-'</td><td>'+fmt(mins(r.ordinarie)+mins(r.giustOre))+
+'</td><td>'+
+fmt(mins(r.ordinarie)+mins(r.giustOre))+
 '</td><td>'+fmt(mins(r.eccedenti))+
 '</td><td>'+fmt(mins(r.vest))+
-'</td><td>'+fmt(mins(r.straord))+'</td></tr>';
+'</td><td>'+fmt(mins(r.straord))+
+'</td></tr>';
+
 });
+
 s+='<tr><th colspan="3">Totale</th><th>'+
-fmt(t.ordinary+t.just)+'</th><th>'+fmt(t.ecc)+
-'</th><th>'+fmt(t.vest)+'</th><th>'+fmt(t.extra)+'</th></tr></table>';
+fmt(t.ordinary+t.just)+'</th><th>'+
+fmt(t.ecc)+'</th><th>'+
+fmt(t.vest)+'</th><th>'+
+fmt(t.extra)+'</th></tr></table>';
+
 $('tabCartellino').innerHTML=s;
+
 $('cartRiep').innerHTML=
 '<p>Debito mensile: <b>'+fmt(t.debt)+'</b></p>'+
 '<p>Ore rese: <b>'+fmt(t.credit)+'</b></p>'+
@@ -523,25 +831,35 @@ $('cartRiep').innerHTML=
 '<p>Saldo precedente: <b>'+fmt(t.previous)+'</b></p>'+
 '<p>Saldo complessivo: <b>'+fmt(t.total)+'</b></p>'+
 '<p>Buoni pasto: '+esc(month().buoni||0)+'</p>';
+
 }
 
 function extraResidual(prefix,automatic){
+
 let m=month();
-let earned=m[prefix+'Manual']!==undefined&&
+
+let earned=
+m[prefix+'Manual']!==undefined&&
 m[prefix+'Manual']!==''?
 mins(m[prefix+'Manual']):automatic;
+
 return mins(m[prefix+'Prev'])+earned-
-mins(m[prefix+'Comp'])-mins(m[prefix+'Paid']);
+mins(m[prefix+'Comp'])-
+mins(m[prefix+'Paid']);
+
 }
 
 function extraBlock(prefix,automatic){
+
 return mf(prefix+'Prev','Residuo precedente (HH:MM)','00:00')+
 '<p>Timbrato da turni: <b>'+fmt(automatic)+'</b></p>'+
 mf(prefix+'Manual','Timbrato riconosciuto – correzione facoltativa')+
 mf(prefix+'Comp','Compensato (HH:MM)','00:00')+
 mf(prefix+'Paid','Pagato (HH:MM)','00:00')+
 '<div class="metric">Totale residuo<strong>'+
-fmt(extraResidual(prefix,automatic))+'</strong></div>';
+fmt(extraResidual(prefix,automatic))+
+'</strong></div>';
+
 }
 
 const absences=[
@@ -558,17 +876,31 @@ const absences=[
 ];
 
 function absValues(code){
+
 let m=month(),p='abs_'+code+'_';
-let ap=num(m[p+'ap']),ac=num(m[p+'ac']),
-fp=num(m[p+'fp']),fc=num(m[p+'fc']);
-return {ap,ac,fp,fc,rp:ap-fp,rc:ac-fc,
-total:ap+ac-fp-fc};
+
+let ap=num(m[p+'ap']),
+ac=num(m[p+'ac']),
+fp=num(m[p+'fp']),
+fc=num(m[p+'fc']);
+
+return {
+ap,ac,fp,fc,
+rp:ap-fp,
+rc:ac-fc,
+total:ap+ac-fp-fc
+};
+
 }
 
 function renderAbs(){
+
 let html='';
+
 absences.forEach(([code,name,unit])=>{
+
 let p='abs_'+code+'_',a=absValues(code);
+
 html+='<h3>'+code+' – '+name+' ('+unit+')</h3>'+
 '<div class="grid">'+
 '<div>'+mf(p+'month','Fruito nel mese','0')+'</div>'+
@@ -576,14 +908,19 @@ html+='<h3>'+code+' – '+name+' ('+unit+')</h3>'+
 '<div>'+mf(p+'ac','Competenza anno corrente','0')+'</div>'+
 '<div>'+mf(p+'fp','Fruito anno precedente','0')+'</div>'+
 '<div>'+mf(p+'fc','Fruito anno corrente','0')+'</div>'+
-'</div><p>Residuo AP: <b>'+a.rp+'</b> · Residuo AC: <b>'+
-a.rc+'</b></p><div class="metric">Residuo totale<strong>'+
+'</div><p>Residuo AP: <b>'+a.rp+
+'</b> · Residuo AC: <b>'+a.rc+
+'</b></p><div class="metric">Residuo totale<strong>'+
 a.total+' '+unit+'</strong></div><hr>';
+
 });
+
 $('tabAssenze').innerHTML=html;
+
 }
 
 function renderInd(){
+
 let fields=[
 ['buoni','Buoni pasto del mese'],
 ['festOre','Indennità festiva – ore HH:MM'],
@@ -602,7 +939,10 @@ let fields=[
 ['liquidato','Liquidato nel mese'],
 ['indNote','Note sulle indennità']
 ];
-$('indFields').innerHTML=fields.map(f=>mf(...f)).join('');
+
+$('indFields').innerHTML=
+fields.map(f=>mf(...f)).join('');
+
 }
 
 function setConfig(key,value){
@@ -611,14 +951,19 @@ save();
 }
 
 function configField(k,label,type='text'){
+
 return '<label>'+label+'</label><input type="'+type+
 '" value="'+esc(db.config[k])+
 '" onchange="setConfig(\''+k+'\',this.value)">';
+
 }
 
 function render(){
+
 if(!$('mese').value)return;
+
 let t=totals();
+
 $('riepilogo').innerHTML=
 metric('Debito mensile',fmt(t.debt))+
 metric('Ore rese',fmt(t.credit))+
@@ -641,6 +986,7 @@ mf('buoni','Buoni pasto','0');
 
 renderCalendar();
 renderCart(t);
+
 $('extra1006').innerHTML=extraBlock('extra',t.extra);
 $('extraVest').innerHTML=extraBlock('vest',t.vest);
 
@@ -653,6 +999,7 @@ mf('liquidato','Liquidato nel mese');
 
 renderAbs();
 renderInd();
+renderColors();
 
 $('conf').innerHTML=
 configField('weekly','Ore settimanali','number')+
@@ -665,1722 +1012,1158 @@ configField('pIn','Pomeriggio – inizio','time')+
 configField('pOut','Pomeriggio – fine','time')+
 configField('nIn','Notte – inizio','time')+
 configField('nOut','Notte – fine','time');
+
 }
 
 function carry(){
+
 if(!confirm('Riportare i saldi al mese successivo? I relativi saldi iniziali saranno sovrascritti.'))return;
+
 let [y,m]=$('mese').value.split('-').map(Number);
+
 let next=dateKey(new Date(y,m,1)).slice(0,7);
+
 let t=totals();
+
 let n=db.months[next]||{};
+
 n.precedente=fmt(t.total);
 n.extraPrev=fmt(extraResidual('extra',t.extra));
 n.vestPrev=fmt(extraResidual('vest',t.vest));
+
 absences.forEach(([code])=>{
+
 let p='abs_'+code+'_',a=absValues(code);
+
 if(m===12){
+
 n[p+'ap']=a.total;
 n[p+'ac']=0;
 n[p+'fp']=0;
 n[p+'fc']=0;
+
 }else{
+
 n[p+'ap']=a.ap;
 n[p+'ac']=a.ac;
 n[p+'fp']=a.fp;
 n[p+'fc']=a.fc;
+
 }
+
 });
+
 db.months[next]=n;
+
 save();
+
 alert('Saldi riportati a '+next+
 (m===12?'. Verifica le nuove competenze annuali.':''));
+
 }
 
 function backup(){
-let blob=new Blob([JSON.stringify(db,null,2)],
-{type:'application/json'});
+
+const data={
+...db,
+backupColors:colors,
+backupGoogle:gc,
+backupLinks:links41
+};
+
+let blob=new Blob(
+[JSON.stringify(data,null,2)],
+{type:'application/json'}
+);
+
 let url=URL.createObjectURL(blob);
 let a=document.createElement('a');
+
 a.href=url;
-a.download='turni-infermiere-backup-'+dateKey(new Date())+'.json';
+a.download='turni-infermiere-backup-'+
+dateKey(new Date())+'.json';
+
 a.click();
+
 setTimeout(()=>URL.revokeObjectURL(url),1000);
+
 }
 
 function restore(e){
+
+if(googleBusy)return alert('Attendi la fine della sincronizzazione.');
+
 let f=e.target.files[0];
+
 if(!f)return;
+
 let reader=new FileReader();
+
 reader.onload=()=>{
+
 try{
+
 let x=JSON.parse(reader.result);
+
 if(!x.config||!x.days||!x.months)
 throw new Error('Formato non valido');
+
 if(!confirm('Sostituire tutti i dati con il backup?'))return;
+
+if(x.backupColors){
+
+colors={...colorDefaults,...x.backupColors};
+
+localStorage.setItem(
+COLOR_KEY,JSON.stringify(colors)
+);
+
+}
+
+if(x.backupGoogle&&x.backupLinks){
+
+gc=x.backupGoogle;
+gc.pending=gc.pending||{};
+links41=x.backupLinks;
+
+googleSave();
+saveLinks41();
+
+googleToken='';
+googleExpiry=0;
+
+$('googleCalendar').innerHTML=
+'<option value="">Seleziona calendario</option>';
+
+$('googleAuto').checked=gc.auto!==false;
+
+googleStatus('Backup ripristinato. Ricollega Google.');
+
+}
+
+delete x.backupColors;
+delete x.backupGoogle;
+delete x.backupLinks;
+
 db=x;
 db.config={...defaults,...db.config};
-save();render();loadTurno();
+
+save();
+render();
+loadTurno();
+
 alert('Backup importato');
-}catch(err){alert('Backup non valido')}
+
+}catch(err){
+
+alert('Backup non valido o importazione non riuscita');
+
+}
+
 };
+
 reader.readAsText(f);
+
 }
 
 function resetAll(){
-if(confirm('Cancellare definitivamente tutti i dati di questa versione?')){
+
+if(googleBusy)return alert('Attendi la sincronizzazione.');
+
+if(confirm('Cancellare i dati locali? Gli eventi già presenti su Google Calendar non saranno eliminati.')){
+
 localStorage.removeItem(KEY);
 location.reload();
+
 }
+
 }
 
-render();
-loadTurno();
-</script>
+// GOOGLE CALENDAR
 
-<script src="https://accounts.google.com/gsi/client" async defer></script>
-
-<section id="googleCalendarPanel"
-style="max-width:976px;margin:12px auto;padding:15px">
-
-<h2>Google Calendar</h2>
-
-<p id="googleStatus">Account Google non collegato</p>
-
-<button class="green full" onclick="googleConnect()">
-Collega Google Calendar
-</button>
-
-<label>Calendario di destinazione</label>
-<select id="googleCalendar" onchange="googleSelect()">
-<option value="">Seleziona calendario</option>
-</select>
-
-<label>
-<input type="checkbox" id="googleAuto"
-style="width:auto" checked
-onchange="googlePreference()">
-Sincronizzazione automatica
-</label>
-
-<button class="full" onclick="googleSyncMonth()">
-Sincronizza mese selezionato
-</button>
-
-<button class="full" onclick="googleSyncAll()">
-Sincronizza tutti i turni
-</button>
-
-<button class="secondary full" onclick="googleDisconnect()">
-Scollega account Google
-</button>
-
-<p class="note">
-Gli appuntamenti manuali di Google Calendar
-non vengono modificati. La sincronizzazione
-riguarda soltanto gli eventi creati da questa app.
-</p>
-
-</section>
-
-<script>
-
-const GOOGLE_CLIENT_ID =
+const GOOGLE_CLIENT_ID=
 '387029220532-u22ao5i71hni268vasqdpqcu5vak2ra6.apps.googleusercontent.com';
 
-const GOOGLE_SCOPE =
-'https://www.googleapis.com/auth/calendar.events ' +
+const GOOGLE_SCOPE=
+'https://www.googleapis.com/auth/calendar.events '+
 'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
 
-const GOOGLE_API =
+const GOOGLE_API=
 'https://www.googleapis.com/calendar/v3';
 
-const GOOGLE_KEY = 'turniGoogleSyncV1';
-
-let gc = {};
-
-try {
-  gc = JSON.parse(localStorage.getItem(GOOGLE_KEY)) || {};
-} catch(e) {
-  gc = {};
-}
-
-gc.installation = gc.installation ||
-crypto.randomUUID().replace(/-/g,'');
-
-gc.calendar = gc.calendar || '';
-gc.auto = gc.auto !== false;
-gc.pending = gc.pending || {};
-
-let googleToken = '';
-let googleExpiry = 0;
+let googleToken='';
+let googleExpiry=0;
 let googleClient;
-let googleBusy = false;
+let googleBusy=false;
 
-function googleSave() {
-  localStorage.setItem(GOOGLE_KEY,JSON.stringify(gc));
+function googleSave(){
+localStorage.setItem(GOOGLE_KEY,JSON.stringify(gc));
 }
 
-function googleStatus(message) {
-  $('googleStatus').textContent = message;
+function saveLinks41(){
+localStorage.setItem(SYNC41_KEY,JSON.stringify(links41));
 }
 
-function googleReady() {
-  return googleToken &&
-  Date.now() < googleExpiry &&
-  gc.calendar &&
-  $('googleCalendar').value === gc.calendar;
+function googleStatus(message){
+$('googleStatus').textContent=message;
 }
 
-function googlePreference() {
-  gc.auto = $('googleAuto').checked;
-  googleSave();
+function googleReady(){
+return Boolean(
+googleToken&&
+Date.now()<googleExpiry&&
+gc.calendar&&
+$('googleCalendar').value===gc.calendar
+);
 }
 
-function googleConnect() {
+function googlePreference(){
+gc.auto=$('googleAuto').checked;
+googleSave();
+if(gc.auto&&googleReady())googleFlush();
+}
 
-  if(!window.google?.accounts?.oauth2) {
-    return alert('Servizio Google non disponibile. Riprova.');
-  }
+function googleConnect(){
 
-  googleClient = google.accounts.oauth2.initTokenClient({
+if(googleBusy)return;
 
-    client_id: GOOGLE_CLIENT_ID,
-    scope: GOOGLE_SCOPE,
+if(!window.google?.accounts?.oauth2)
+return alert('Servizio Google non disponibile. Riprova.');
 
-    callback: async response => {
+googleClient=google.accounts.oauth2.initTokenClient({
 
-      if(response.error) {
-        googleStatus('Accesso non riuscito: '+response.error);
-        return;
-      }
+client_id:GOOGLE_CLIENT_ID,
+scope:GOOGLE_SCOPE,
 
-      googleToken = response.access_token;
-      googleExpiry = Date.now() +
-      Math.max(0,Number(response.expires_in)-60)*1000;
+callback:async response=>{
 
-      googleStatus('Account Google collegato');
+if(response.error){
 
-      try {
-        await googleLoadCalendars();
-      } catch(e) {
-        googleStatus(e.message);
-      }
-
-    },
-
-    error_callback: () => {
-      googleStatus('Accesso Google interrotto');
-    }
-
-  });
-
-  googleClient.requestAccessToken({
-    prompt:'select_account'
-  });
+googleStatus('Accesso non riuscito: '+response.error);
+return;
 
 }
 
-async function googleRequest(path,method='GET',body) {
+googleToken=response.access_token;
 
-  if(!googleToken || Date.now() >= googleExpiry) {
-    throw new Error('Accesso scaduto. Ricollega Google Calendar.');
-  }
+googleExpiry=Date.now()+
+Math.max(0,Number(response.expires_in)-60)*1000;
 
-  const response = await fetch(GOOGLE_API+path,{
+googleStatus('Account Google collegato');
 
-    method:method,
+try{
 
-    headers:{
-      Authorization:'Bearer '+googleToken,
-      'Content-Type':'application/json'
-    },
+await googleLoadCalendars();
 
-    body:body ? JSON.stringify(body) : undefined
+if(gc.auto&&googleReady())
+await googleFlush();
 
-  });
+}catch(e){
 
-  if(!response.ok) {
-
-    const error = new Error(
-      'Errore Google Calendar: '+response.status
-    );
-
-    error.status = response.status;
-
-    if(response.status === 401) {
-      googleToken = '';
-      googleExpiry = 0;
-    }
-
-    throw error;
-
-  }
-
-  if(response.status === 204) return null;
-
-  return response.json();
+googleStatus(e.message);
 
 }
 
-async function googleLoadCalendars() {
+},
 
-  const select = $('googleCalendar');
+error_callback:()=>{
+googleStatus('Accesso Google interrotto');
+}
 
-  select.innerHTML =
-  '<option value="">Seleziona calendario</option>';
+});
 
-  let pageToken = '';
-
-  do {
-
-    const result = await googleRequest(
-      '/users/me/calendarList?minAccessRole=writer' +
-      (pageToken ?
-      '&pageToken='+encodeURIComponent(pageToken) : '')
-    );
-
-    (result.items || []).forEach(c => {
-
-      const option = document.createElement('option');
-
-      option.value = c.id;
-      option.textContent = c.summary +
-      (c.primary ? ' (Principale)' : '');
-
-      select.appendChild(option);
-
-    });
-
-    pageToken = result.nextPageToken || '';
-
-  } while(pageToken);
-
-  select.value = gc.calendar;
-
-  googleStatus('Account collegato. Seleziona il calendario.');
+googleClient.requestAccessToken({
+prompt:'select_account'
+});
 
 }
 
-function googleSelect() {
+async function googleRequest(path,method='GET',body){
 
-  if(googleBusy) {
-    $('googleCalendar').value = gc.calendar;
-    return;
-  }
+if(!googleToken||Date.now()>=googleExpiry)
+throw new Error('Accesso scaduto. Ricollega Google Calendar.');
 
-  const selected = $('googleCalendar').value;
+const response=await fetch(GOOGLE_API+path,{
 
-  if(gc.calendar && selected !== gc.calendar) {
+method,
 
-    if(!confirm(
-      'Cambiare calendario? Gli eventi nel calendario precedente resteranno invariati.'
-    )) {
-      $('googleCalendar').value = gc.calendar;
-      return;
-    }
+headers:{
+Authorization:'Bearer '+googleToken,
+'Content-Type':'application/json'
+},
 
-  }
+body:body?JSON.stringify(body):undefined
 
-  gc.calendar = selected;
+});
 
-  googleSave();
+if(!response.ok){
 
-  googleStatus(selected ?
-    'Calendario selezionato' :
-    'Seleziona un calendario');
-
-}
-
-function googleNextDay(date) {
-
-  const parts = date.split('-').map(Number);
-
-  const d = new Date(
-    parts[0],parts[1]-1,parts[2]+1,12
-  );
-
-  return dateKey(d);
-
-}
-
-function googleEventId(date) {
-
-  return 'ti'+gc.installation+
-  date.replace(/-/g,'');
-
-}
-
-function googleEvent(date,r) {
-
-  const names = {
-
-    M:'Mattina',
-    P:'Pomeriggio',
-    N:'Notte',
-    R:'Riposo',
-    S:'Smonto notte',
-    F:'Ferie',
-    FS:'Festività soppressa',
-    MAL:'Malattia',
-    PER:'Permesso',
-    VIS:'Visita medica',
-    REC:'Recupero',
-    ECM:'Formazione',
-    ALT:'Altro'
-
-  };
-
-  const colors = {
-    M:'5',
-    P:'6',
-    N:'9',
-    R:'2',
-    S:'7',
-    F:'10',
-    ECM:'3'
-  };
-
-  const event = {
-
-    summary:names[r.tipo] || r.tipo,
-
-    colorId:colors[r.tipo] || '8',
-
-    description:'Turni Infermiere',
-
-    extendedProperties:{
-      private:{
-        turniApp:gc.installation,
-        turnoData:date
-      }
-    }
-
-  };
-
-  if(r.entrata && r.uscita) {
-
-    const endDate = r.uscita < r.entrata ?
-      googleNextDay(date) : date;
-
-    if(r.entrata === r.uscita) {
-      throw new Error('Orari identici: '+date);
-    }
-
-    event.start = {
-      dateTime:date+'T'+r.entrata+':00',
-      timeZone:'Europe/Rome'
-    };
-
-    event.end = {
-      dateTime:endDate+'T'+r.uscita+':00',
-      timeZone:'Europe/Rome'
-    };
-
-  } else {
-
-    event.start = {date:date};
-
-    event.end = {
-      date:googleNextDay(date)
-    };
-
-  }
-
-  return event;
-
-}
-
-async function googleSyncDay(date,calendar) {
-
-  const base = '/calendars/'+
-  encodeURIComponent(calendar)+'/events';
-
-  const id = googleEventId(date);
-
-  const path = base+'/'+id;
-
-  let existing = null;
-
-  try {
-
-    existing = await googleRequest(path);
-
-  } catch(e) {
-
-    if(e.status !== 404 && e.status !== 410) {
-      throw e;
-    }
-
-  }
-
-  if(existing &&
-     existing.status !== 'cancelled' &&
-     existing.extendedProperties?.private?.turniApp
-     !== gc.installation) {
-
-    throw new Error('Evento non appartenente all’app');
-
-  }
-
-  const r = db.days[date];
-
-  if(!r) {
-
-    if(existing && existing.status !== 'cancelled') {
-      await googleRequest(path,'DELETE');
-    }
-
-    return;
-
-  }
-
-  const event = googleEvent(date,r);
-
-  if(existing && existing.status !== 'cancelled') {
-
-    await googleRequest(path,'PUT',event);
-
-  } else {
-
-    await googleRequest(base,'POST',{
-      ...event,
-      id:id
-    });
-
-  }
-
-}
-
-function googleQueue(date) {
-
-  if(!date || !gc.calendar) return;
-
-  gc.pending[gc.calendar] =
-  gc.pending[gc.calendar] || {};
-
-  gc.pending[gc.calendar][date] =
-  crypto.randomUUID();
-
-  googleSave();
-
-}
-
-async function googleFlush() {
-
-  if(googleBusy) return;
-
-  if(!googleReady()) {
-
-    googleStatus(
-      'Modifiche da sincronizzare. Collega Google Calendar.'
-    );
-
-    return;
-
-  }
-
-  googleBusy = true;
-
-  const calendar = gc.calendar;
-
-  let count = 0;
-
-  try {
-
-    const queue = gc.pending[calendar] || {};
-
-    while(Object.keys(queue).length) {
-
-      const date = Object.keys(queue).sort()[0];
-
-      const revision = queue[date];
-
-      googleStatus('Sincronizzazione: '+date);
-
-      await googleSyncDay(date,calendar);
-
-      if(queue[date] === revision) {
-        delete queue[date];
-      }
-
-      googleSave();
-
-      count++;
-
-    }
-
-    googleStatus(
-      'Sincronizzazione completata: '+count+' modifiche'
-    );
-
-  } catch(e) {
-
-    googleStatus(
-      e.message+' — modifiche conservate in attesa'
-    );
-
-  } finally {
-
-    googleBusy = false;
-
-  }
-
-}
-
-async function googleSyncMonth() {
-
-  if(!googleReady()) {
-    return alert('Collega Google e seleziona un calendario.');
-  }
-
-  const m = $('mese').value;
-
-  Object.keys(db.days)
-  .filter(d=>d.startsWith(m+'-'))
-  .forEach(googleQueue);
-
-  await googleFlush();
-
-}
-
-async function googleSyncAll() {
-
-  if(!googleReady()) {
-    return alert('Collega Google e seleziona un calendario.');
-  }
-
-  if(!confirm(
-    'Sincronizzare tutti i turni presenti nell’app?'
-  )) return;
-
-  Object.keys(db.days).forEach(googleQueue);
-
-  await googleFlush();
-
-}
-
-function googleDisconnect() {
-
-  if(googleBusy) {
-    return alert('Attendi la fine della sincronizzazione.');
-  }
-
-  if(googleToken && window.google?.accounts?.oauth2) {
-
-    google.accounts.oauth2.revoke(
-      googleToken,()=>{}
-    );
-
-  }
-
-  googleToken = '';
-  googleExpiry = 0;
-
-  $('googleCalendar').innerHTML =
-  '<option value="">Seleziona calendario</option>';
-
-  googleStatus('Account Google scollegato');
-
-}
-
-const originalSaveTurno = saveTurno;
-
-saveTurno = function() {
-
-  const date = $('giorno').value;
-
-  const before = db.days[date];
-
-  originalSaveTurno();
-
-  if(db.days[date] !== before) {
-
-    googleQueue(date);
-
-    if(gc.auto && gc.calendar) googleFlush();
-
-  }
-
-};
-
-const originalDeleteTurno = deleteTurno;
-
-deleteTurno = function() {
-
-  const date = $('giorno').value;
-
-  const existed = Boolean(db.days[date]);
-
-  originalDeleteTurno();
-
-  if(existed && !db.days[date]) {
-
-    googleQueue(date);
-
-    if(gc.auto && gc.calendar) googleFlush();
-
-  }
-
-};
-
-$('googleAuto').checked = gc.auto;
-
-$('settings').appendChild(
-  $('googleCalendarPanel')
+const error=new Error(
+'Errore Google Calendar: '+response.status
 );
 
-const googleNav = document.createElement('button');
+error.status=response.status;
 
-googleNav.textContent = 'Google Calendar';
+if(response.status===401){
 
-googleNav.onclick = function() {
+googleToken='';
+googleExpiry=0;
 
-  page('settings');
+}
 
-  $('googleCalendarPanel').scrollIntoView({
-    behavior:'smooth'
-  });
+throw error;
 
-};
+}
 
-document.querySelector('nav').appendChild(googleNav);
+if(response.status===204)return null;
 
-document.querySelector('header h1').textContent =
-'Turni Infermiere 4.0';
+return response.json();
 
-document.title = 'Turni Infermiere 4.0';
+}
+
+async function googleLoadCalendars(){
+
+const select=$('googleCalendar');
+
+select.innerHTML=
+'<option value="">Seleziona calendario</option>';
+
+let pageToken='';
+
+do{
+
+const result=await googleRequest(
+'/users/me/calendarList?minAccessRole=writer'+
+(pageToken?'&pageToken='+encodeURIComponent(pageToken):'')
+);
+
+(result.items||[]).forEach(c=>{
+
+const option=document.createElement('option');
+
+option.value=c.id;
+
+option.textContent=c.summary+
+(c.primary?' (Principale)':'');
+
+select.appendChild(option);
+
+});
+
+pageToken=result.nextPageToken||'';
+
+}while(pageToken);
+
+select.value=gc.calendar;
+
+googleStatus('Account collegato. Seleziona il calendario.');
+
+}
+
+function googleSelect(){
+
+if(googleBusy){
+
+$('googleCalendar').value=gc.calendar;
+return;
+
+}
+
+const selected=$('googleCalendar').value;
+
+if(gc.calendar&&selected!==gc.calendar){
+
+if(!confirm('Cambiare calendario? Gli eventi nel calendario precedente resteranno invariati. Sincronizzare nuovamente potrebbe creare copie in un altro calendario.')){
+
+$('googleCalendar').value=gc.calendar;
+return;
+
+}
+
+}
+
+gc.calendar=selected;
 
 googleSave();
 
-</script>
+googleStatus(selected?
+'Calendario selezionato':
+'Seleziona un calendario');
 
-<script>
-// TURNI INFERMIERE 4.1
-// Sincronizzazione intelligente
-
-const SYNC41_KEY = 'turniGoogleLinksV41';
-
-let links41 = {};
-
-try {
-  links41 = JSON.parse(
-    localStorage.getItem(SYNC41_KEY)
-  ) || {};
-} catch(e) {}
-
-function saveLinks41() {
-  localStorage.setItem(
-    SYNC41_KEY,
-    JSON.stringify(links41)
-  );
 }
 
-function linkKey41(calendar,date) {
-  return JSON.stringify([calendar,date]);
+function googleNextDay(date){
+
+const parts=date.split('-').map(Number);
+
+return dateKey(new Date(
+parts[0],parts[1]-1,parts[2]+1,12
+));
+
 }
 
-function normalize41(text) {
-  return String(text || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'')
-    .trim();
+function googleEventId(date){
+
+return 'ti'+gc.installation+
+date.replace(/-/g,'');
+
 }
 
-function recognize41(event) {
+// COLORI GOOGLE CALENDAR
 
-  const s = normalize41(event.summary);
+const googlePalette={
+'1':'#7986cb',
+'2':'#33b679',
+'3':'#8e24aa',
+'4':'#e67c73',
+'5':'#f6bf26',
+'6':'#f4511e',
+'7':'#039be5',
+'8':'#616161',
+'9':'#3f51b5',
+'10':'#0b8043',
+'11':'#d50000'
+};
 
-  if (/^(mattina|matt|mat|m)(\s|$|[-.:])/.test(s))
-    return 'M';
+const googleDefaultColors={
+turno:'10',
+corsi:'9',
+ferie:'3',
+straordinari:'2',
+altro:'8'
+};
 
-  if (/^(pomeriggio|pom|p)(\s|$|[-.:])/.test(s))
-    return 'P';
+function googleColor(tipo){
 
-  if (/^(notte|nott|not|n)(\s|$|[-.:])/.test(s))
-    return 'N';
+const cat=category(tipo);
+const hex=colorFor(tipo);
 
-  if (/^(riposo|rip)(\s|$|[-.:])/.test(s))
-    return 'R';
+if(hex.toLowerCase()===colorDefaults[cat].toLowerCase())
+return googleDefaultColors[cat];
 
-  if (/^(smonto notte|smonto)(\s|$)/.test(s))
-    return 'S';
-
-  if (/^ferie(\s|$)/.test(s))
-    return 'F';
-
-  return '';
+function rgb(v){
+return [
+parseInt(v.slice(1,3),16),
+parseInt(v.slice(3,5),16),
+parseInt(v.slice(5,7),16)
+];
 }
 
-function eventDate41(event) {
+const target=rgb(hex);
 
-  if(event.start?.date)
-    return event.start.date;
+function distance(id){
 
-  if(!event.start?.dateTime)
-    return '';
+return rgb(googlePalette[id])
+.reduce((sum,v,i)=>
+sum+(v-target[i])**2,0);
 
-  const parts = new Intl.DateTimeFormat(
-    'en-CA',
-    {
-      timeZone:'Europe/Rome',
-      year:'numeric',
-      month:'2-digit',
-      day:'2-digit'
-    }
-  ).formatToParts(
-    new Date(event.start.dateTime)
-  );
-
-  const get = type =>
-    parts.find(p=>p.type===type)?.value;
-
-  return get('year')+'-'+
-         get('month')+'-'+
-         get('day');
 }
 
-async function events41(calendar,date) {
+return Object.keys(googlePalette)
+.sort((a,b)=>distance(a)-distance(b))[0];
 
-  const base = '/calendars/'+
-    encodeURIComponent(calendar)+'/events';
-
-  let result = [];
-  let pageToken = '';
-
-  const next = googleNextDay(date);
-
-  do {
-
-    const params = new URLSearchParams({
-      timeMin:date+'T00:00:00+02:00',
-      timeMax:next+'T00:00:00+01:00',
-      singleEvents:'true',
-      showDeleted:'false',
-      maxResults:'250'
-    });
-
-    if(pageToken)
-      params.set('pageToken',pageToken);
-
-    const data = await googleRequest(
-      base+'?'+params.toString()
-    );
-
-    result.push(...(data.items || []));
-
-    pageToken = data.nextPageToken || '';
-
-  } while(pageToken);
-
-  return result.filter(
-    e=>eventDate41(e)===date
-  );
 }
 
-async function getEvent41(base,id) {
+function googleEvent(date,r){
 
-  try {
+const event={
 
-    const e = await googleRequest(
-      base+'/'+encodeURIComponent(id)
-    );
+summary:names[r.tipo]||r.tipo,
 
-    return e.status==='cancelled' ? null : e;
+colorId:googleColor(r.tipo),
 
-  } catch(e) {
+description:'Turni Infermiere',
 
-    if(e.status===404 || e.status===410)
-      return null;
-
-    throw e;
-  }
+extendedProperties:{
+private:{
+turniApp:gc.installation,
+turnoData:date
 }
-
-function owned41(event,date) {
-
-  return event?.extendedProperties
-    ?.private?.turniApp===gc.installation &&
-    event?.extendedProperties
-    ?.private?.turnoData===date;
 }
-
-async function removeDuplicate41(
-  base,event,date
-) {
-
-  if(!owned41(event,date)) return;
-
-  if(confirm(
-    'Eliminare il duplicato creato dall’app?\n\n'+
-    event.summary+'\n'+date+
-    '\n\nIl vecchio evento manuale sarà conservato.'
-  )) {
-
-    await googleRequest(
-      base+'/'+encodeURIComponent(event.id),
-      'DELETE'
-    );
-
-  }
-}
-
-googleSyncDay = async function(date,calendar) {
-
-  const base = '/calendars/'+
-    encodeURIComponent(calendar)+'/events';
-
-  const key = linkKey41(calendar,date);
-  const r = db.days[date];
-
-  let linked = null;
-
-  if(links41[key]?.id) {
-
-    linked = await getEvent41(
-      base,links41[key].id
-    );
-
-    if(!linked) {
-      delete links41[key];
-      saveLinks41();
-    }
-  }
-
-  let own = await getEvent41(
-    base,googleEventId(date)
-  );
-
-  if(own && !owned41(own,date)) {
-    throw new Error(
-      'Evento non appartenente all’app'
-    );
-  }
-
-  // Eliminazione sicura
-
-  if(!r) {
-
-    if(linked && links41[key]?.manual) {
-
-      if(confirm(
-        'Il turno è collegato a un vecchio '+
-        'evento manuale.\n\n'+
-        linked.summary+'\n'+date+
-        '\n\nEliminare anche questo evento?'
-      )) {
-
-        await googleRequest(
-          base+'/'+encodeURIComponent(linked.id),
-          'DELETE'
-        );
-
-      }
-
-    } else if(linked && owned41(linked,date)) {
-
-      await googleRequest(
-        base+'/'+encodeURIComponent(linked.id),
-        'DELETE'
-      );
-
-    }
-
-    if(own && own.id!==linked?.id) {
-
-      await googleRequest(
-        base+'/'+encodeURIComponent(own.id),
-        'DELETE'
-      );
-
-    }
-
-    delete links41[key];
-    saveLinks41();
-    return;
-  }
-
-  const event = googleEvent(date,r);
-
-  // Ricerca dei vecchi turni manuali
-
-  if(!linked) {
-
-    const events = await events41(
-      calendar,date
-    );
-
-    const candidates = events.filter(e=>
-
-      e.id!==own?.id &&
-
-      !e.extendedProperties?.private?.turniApp &&
-
-      !e.recurringEventId &&
-
-      !e.recurrence &&
-
-      !(e.attendees || []).length &&
-
-      recognize41(e)===r.tipo
-
-    );
-
-    if(candidates.length>1) {
-
-      throw new Error(
-        'Più turni compatibili il '+date+
-        '. Controlla manualmente il calendario.'
-      );
-
-    }
-
-    if(candidates.length===1) {
-
-      const old = candidates[0];
-
-      const oldStart =
-        old.start?.dateTime || old.start?.date;
-
-      const oldEnd =
-        old.end?.dateTime || old.end?.date;
-
-      const accepted = confirm(
-
-        'VECCHIO TURNO TROVATO\n\n'+
-        'Data: '+date+'\n'+
-        'Titolo: '+old.summary+'\n'+
-        'Inizio precedente: '+oldStart+'\n'+
-        'Fine precedente: '+oldEnd+'\n\n'+
-        'Nuovo orario: '+
-        (r.entrata || 'Tutto il giorno')+
-        ' - '+(r.uscita || '')+'\n\n'+
-        'Aggiornare il vecchio evento '+
-        'conservando colore e annotazioni?'
-
-      );
-
-      if(!accepted) {
-
-        throw new Error(
-          'Sincronizzazione sospesa per '+date+
-          ': nessun nuovo duplicato creato'
-        );
-
-      }
-
-      linked = old;
-
-      links41[key] = {
-        id:old.id,
-        manual:true
-      };
-
-      saveLinks41();
-
-    }
-  }
-
-  // Aggiornamento evento manuale
-
-  if(linked && links41[key]?.manual) {
-
-    const previousType = recognize41(linked);
-
-    const patch = {
-
-      start:event.start,
-
-      end:event.end,
-
-      extendedProperties:{
-
-        private:{
-
-          ...(linked.extendedProperties
-             ?.private || {}),
-
-          turniApp:gc.installation,
-
-          turnoData:date
-
-        }
-
-      }
-
-    };
-
-    // Se cambia il tipo di turno,
-    // aggiorna il titolo.
-
-    if(previousType!==r.tipo) {
-
-      patch.summary=event.summary;
-
-    } else {
-
-      // Aggiorna eventuali orari
-      // presenti nel vecchio titolo.
-
-      const title = String(
-        linked.summary || ''
-      );
-
-      if(
-        r.entrata && r.uscita &&
-        /\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/
-          .test(title)
-      ) {
-
-        patch.summary = title.replace(
-          /\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/,
-          r.entrata.replace(':','.')+
-          ' - '+
-          r.uscita.replace(':','.')
-        );
-
-      }
-
-    }
-
-    await googleRequest(
-
-      base+'/'+encodeURIComponent(linked.id),
-
-      'PATCH',
-
-      patch
-
-    );
-
-    if(own && own.id!==linked.id) {
-
-      await removeDuplicate41(
-        base,own,date
-      );
-
-    }
-
-    return;
-  }
-
-  // Aggiornamento evento già creato dall'app
-
-  const target = linked || own;
-
-  if(target) {
-
-    if(!owned41(target,date)) {
-
-      throw new Error(
-        'Impossibile verificare il proprietario'
-      );
-
-    }
-
-    await googleRequest(
-
-      base+'/'+encodeURIComponent(target.id),
-
-      'PATCH',
-
-      {
-
-        summary:event.summary,
-
-        start:event.start,
-
-        end:event.end
-
-      }
-
-    );
-
-    links41[key] = {
-      id:target.id,
-      manual:false
-    };
-
-    saveLinks41();
-
-    return;
-  }
-
-  // Creazione soltanto se non esistono
-  // eventi compatibili
-
-  const created = await googleRequest(
-
-    base,
-
-    'POST',
-
-    {
-
-      ...event,
-
-      id:'ti'+crypto.randomUUID()
-        .replace(/-/g,'')
-
-    }
-
-  );
-
-  links41[key] = {
-
-    id:created.id,
-
-    manual:false
-
-  };
-
-  saveLinks41();
 
 };
 
-// Aggiornamento versione e interfaccia
+if(r.entrata&&r.uscita){
 
-document.querySelector(
-  'header h1'
-).textContent = 'Turni Infermiere 4.1';
+const endDate=r.uscita<r.entrata?
+googleNextDay(date):date;
 
-document.title = 'Turni Infermiere 4.1';
+if(r.entrata===r.uscita)
+throw new Error('Orari identici: '+date);
 
-$('googleCalendarPanel')
-  .querySelector('p.note')
-  .textContent =
+event.start={
+dateTime:date+'T'+r.entrata+':00',
+timeZone:'Europe/Rome'
+};
 
-  'Sincronizzazione intelligente: '+
-  'riconoscimento dei vecchi turni manuali, '+
-  'aggiornamento degli orari e rimozione '+
-  'dei duplicati previa conferma. '+
-  'Gli altri appuntamenti non vengono modificati.';
+event.end={
+dateTime:endDate+'T'+r.uscita+':00',
+timeZone:'Europe/Rome'
+};
 
-const syncInfo41 = document.createElement('p');
+}else{
 
-syncInfo41.className = 'note';
+event.start={date:date};
 
-syncInfo41.textContent =
-  'Versione 4.1 – Protezione degli eventi manuali attiva';
+event.end={
+date:googleNextDay(date)
+};
 
-$('googleCalendarPanel').appendChild(
-  syncInfo41
+}
+
+return event;
+
+}
+
+// SINCRONIZZAZIONE INTELLIGENTE
+// Unico blocco, senza duplicazioni
+
+function linkKey41(calendar,date){
+
+return JSON.stringify([calendar,date]);
+
+}
+
+function normalize41(text){
+
+return String(text||'')
+.toLowerCase()
+.normalize('NFD')
+.replace(/[\u0300-\u036f]/g,'')
+.trim();
+
+}
+
+function recognize41(event){
+
+const s=normalize41(event.summary);
+
+if(/^(mattina|matt|mat|m)(\s|$|[-.:])/.test(s))
+return 'M';
+
+if(/^(pomeriggio|pom|p)(\s|$|[-.:])/.test(s))
+return 'P';
+
+if(/^(notte|nott|not|n)(\s|$|[-.:])/.test(s))
+return 'N';
+
+if(/^(riposo|rip)(\s|$|[-.:])/.test(s))
+return 'R';
+
+if(/^(smonto notte|smonto)(\s|$)/.test(s))
+return 'S';
+
+if(/^ferie(\s|$)/.test(s))
+return 'F';
+
+if(/^(corso di aggiornamento|corso aggiornamento|formazione|ecm)(\s|$)/.test(s))
+return 'ECM';
+
+if(/^recupero(\s|$)/.test(s))
+return 'REC';
+
+if(/^articolo(\s|$)/.test(s))
+return 'ART';
+
+if(/^straordinario(\s|$)/.test(s))
+return 'STR';
+
+return '';
+
+}
+
+function eventDate41(event){
+
+if(event.start?.date)
+return event.start.date;
+
+if(!event.start?.dateTime)
+return '';
+
+const parts=new Intl.DateTimeFormat(
+'en-CA',
+{
+timeZone:'Europe/Rome',
+year:'numeric',
+month:'2-digit',
+day:'2-digit'
+}
+).formatToParts(new Date(event.start.dateTime));
+
+const get=type=>
+parts.find(p=>p.type===type)?.value;
+
+return get('year')+'-'+
+get('month')+'-'+get('day');
+
+}
+
+async function events41(calendar,date){
+
+const base='/calendars/'+
+encodeURIComponent(calendar)+'/events';
+
+let result=[];
+let pageToken='';
+
+const next=googleNextDay(date);
+
+do{
+
+const params=new URLSearchParams({
+
+timeMin:date+'T00:00:00+02:00',
+timeMax:next+'T00:00:00+01:00',
+singleEvents:'true',
+showDeleted:'false',
+maxResults:'250'
+
+});
+
+if(pageToken)
+params.set('pageToken',pageToken);
+
+const data=await googleRequest(
+base+'?'+params.toString()
 );
 
-</script>
+result.push(...(data.items||[]));
 
-<script>
-// TURNI INFERMIERE 4.1
-// Sincronizzazione intelligente
+pageToken=data.nextPageToken||'';
 
-const SYNC41_KEY = 'turniGoogleLinksV41';
+}while(pageToken);
 
-let links41 = {};
+return result.filter(e=>eventDate41(e)===date);
 
-try {
-  links41 = JSON.parse(
-    localStorage.getItem(SYNC41_KEY)
-  ) || {};
-} catch(e) {}
-
-function saveLinks41() {
-  localStorage.setItem(
-    SYNC41_KEY,
-    JSON.stringify(links41)
-  );
 }
 
-function linkKey41(calendar,date) {
-  return JSON.stringify([calendar,date]);
+async function getEvent41(base,id){
+
+try{
+
+const e=await googleRequest(
+base+'/'+encodeURIComponent(id)
+);
+
+return e.status==='cancelled'?null:e;
+
+}catch(e){
+
+if(e.status===404||e.status===410)
+return null;
+
+throw e;
+
 }
 
-function normalize41(text) {
-  return String(text || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'')
-    .trim();
 }
 
-function recognize41(event) {
+function owned41(event,date){
 
-  const s = normalize41(event.summary);
+return event?.extendedProperties
+?.private?.turniApp===gc.installation&&
 
-  if (/^(mattina|matt|mat|m)(\s|$|[-.:])/.test(s))
-    return 'M';
+event?.extendedProperties
+?.private?.turnoData===date;
 
-  if (/^(pomeriggio|pom|p)(\s|$|[-.:])/.test(s))
-    return 'P';
-
-  if (/^(notte|nott|not|n)(\s|$|[-.:])/.test(s))
-    return 'N';
-
-  if (/^(riposo|rip)(\s|$|[-.:])/.test(s))
-    return 'R';
-
-  if (/^(smonto notte|smonto)(\s|$)/.test(s))
-    return 'S';
-
-  if (/^ferie(\s|$)/.test(s))
-    return 'F';
-
-  return '';
 }
 
-function eventDate41(event) {
+async function removeDuplicate41(base,event,date){
 
-  if(event.start?.date)
-    return event.start.date;
+if(!owned41(event,date))return;
 
-  if(!event.start?.dateTime)
-    return '';
+if(confirm(
+'Eliminare il duplicato creato dall’app?\n\n'+
+event.summary+'\n'+date+
+'\n\nIl vecchio evento manuale sarà conservato.'
+)){
 
-  const parts = new Intl.DateTimeFormat(
-    'en-CA',
-    {
-      timeZone:'Europe/Rome',
-      year:'numeric',
-      month:'2-digit',
-      day:'2-digit'
-    }
-  ).formatToParts(
-    new Date(event.start.dateTime)
-  );
+await googleRequest(
+base+'/'+encodeURIComponent(event.id),
+'DELETE'
+);
 
-  const get = type =>
-    parts.find(p=>p.type===type)?.value;
-
-  return get('year')+'-'+
-         get('month')+'-'+
-         get('day');
 }
 
-async function events41(calendar,date) {
-
-  const base = '/calendars/'+
-    encodeURIComponent(calendar)+'/events';
-
-  let result = [];
-  let pageToken = '';
-
-  const next = googleNextDay(date);
-
-  do {
-
-    const params = new URLSearchParams({
-      timeMin:date+'T00:00:00+02:00',
-      timeMax:next+'T00:00:00+01:00',
-      singleEvents:'true',
-      showDeleted:'false',
-      maxResults:'250'
-    });
-
-    if(pageToken)
-      params.set('pageToken',pageToken);
-
-    const data = await googleRequest(
-      base+'?'+params.toString()
-    );
-
-    result.push(...(data.items || []));
-
-    pageToken = data.nextPageToken || '';
-
-  } while(pageToken);
-
-  return result.filter(
-    e=>eventDate41(e)===date
-  );
 }
 
-async function getEvent41(base,id) {
+async function googleSyncDay(date,calendar){
 
-  try {
+const base='/calendars/'+
+encodeURIComponent(calendar)+'/events';
 
-    const e = await googleRequest(
-      base+'/'+encodeURIComponent(id)
-    );
+const key=linkKey41(calendar,date);
 
-    return e.status==='cancelled' ? null : e;
+const r=db.days[date];
 
-  } catch(e) {
+let linked=null;
 
-    if(e.status===404 || e.status===410)
-      return null;
+if(links41[key]?.id){
 
-    throw e;
-  }
+linked=await getEvent41(
+base,links41[key].id
+);
+
+if(!linked){
+
+delete links41[key];
+saveLinks41();
+
 }
 
-function owned41(event,date) {
-
-  return event?.extendedProperties
-    ?.private?.turniApp===gc.installation &&
-    event?.extendedProperties
-    ?.private?.turnoData===date;
 }
 
-async function removeDuplicate41(
-  base,event,date
-) {
+let own=await getEvent41(
+base,googleEventId(date)
+);
 
-  if(!owned41(event,date)) return;
+if(own&&!owned41(own,date))
+throw new Error('Evento non appartenente all’app');
 
-  if(confirm(
-    'Eliminare il duplicato creato dall’app?\n\n'+
-    event.summary+'\n'+date+
-    '\n\nIl vecchio evento manuale sarà conservato.'
-  )) {
+const events=await events41(calendar,date);
 
-    await googleRequest(
-      base+'/'+encodeURIComponent(event.id),
-      'DELETE'
-    );
+const ownedEvents=events.filter(
+e=>owned41(e,date)
+);
 
-  }
+if(!linked&&!own){
+
+if(ownedEvents.length>1)
+throw new Error('Più eventi dell’app trovati il '+date+'. Verifica il calendario.');
+
+own=ownedEvents[0]||null;
+
 }
 
-googleSyncDay = async function(date,calendar) {
+// ELIMINAZIONE SICURA
 
-  const base = '/calendars/'+
-    encodeURIComponent(calendar)+'/events';
+if(!r){
 
-  const key = linkKey41(calendar,date);
-  const r = db.days[date];
+if(linked&&links41[key]?.manual){
 
-  let linked = null;
+if(confirm(
+'Il turno è collegato a un vecchio evento manuale.\n\n'+
+linked.summary+'\n'+date+
+'\n\nEliminare anche questo evento?'
+)){
 
-  if(links41[key]?.id) {
+await googleRequest(
+base+'/'+encodeURIComponent(linked.id),
+'DELETE'
+);
 
-    linked = await getEvent41(
-      base,links41[key].id
-    );
+}else{
 
-    if(!linked) {
-      delete links41[key];
-      saveLinks41();
-    }
-  }
+// Conserva il vecchio evento manuale
+// e rimuove il collegamento dell'app.
 
-  let own = await getEvent41(
-    base,googleEventId(date)
-  );
+if(owned41(linked,date)){
 
-  if(own && !owned41(own,date)) {
-    throw new Error(
-      'Evento non appartenente all’app'
-    );
-  }
+await googleRequest(
+base+'/'+encodeURIComponent(linked.id),
+'PATCH',
+{
+extendedProperties:{
+private:{
+turniApp:null,
+turnoData:null
+}
+}
+}
+);
 
-  // Eliminazione sicura
+}
 
-  if(!r) {
+}
 
-    if(linked && links41[key]?.manual) {
+}else if(linked&&owned41(linked,date)){
 
-      if(confirm(
-        'Il turno è collegato a un vecchio '+
-        'evento manuale.\n\n'+
-        linked.summary+'\n'+date+
-        '\n\nEliminare anche questo evento?'
-      )) {
+await googleRequest(
+base+'/'+encodeURIComponent(linked.id),
+'DELETE'
+);
 
-        await googleRequest(
-          base+'/'+encodeURIComponent(linked.id),
-          'DELETE'
-        );
+}
 
-      }
+if(own&&own.id!==linked?.id){
 
-    } else if(linked && owned41(linked,date)) {
+await googleRequest(
+base+'/'+encodeURIComponent(own.id),
+'DELETE'
+);
 
-      await googleRequest(
-        base+'/'+encodeURIComponent(linked.id),
-        'DELETE'
-      );
+}
 
-    }
+delete links41[key];
 
-    if(own && own.id!==linked?.id) {
+saveLinks41();
 
-      await googleRequest(
-        base+'/'+encodeURIComponent(own.id),
-        'DELETE'
-      );
+return;
 
-    }
+}
 
-    delete links41[key];
-    saveLinks41();
-    return;
-  }
+const event=googleEvent(date,r);
 
-  const event = googleEvent(date,r);
+// RICONOSCIMENTO DEI VECCHI TURNI
 
-  // Ricerca dei vecchi turni manuali
+if(!linked){
 
-  if(!linked) {
+const candidates=events.filter(e=>
 
-    const events = await events41(
-      calendar,date
-    );
+e.id!==own?.id&&
 
-    const candidates = events.filter(e=>
+!e.extendedProperties?.private?.turniApp&&
 
-      e.id!==own?.id &&
+!e.recurringEventId&&
 
-      !e.extendedProperties?.private?.turniApp &&
+!e.recurrence&&
 
-      !e.recurringEventId &&
+!(e.attendees||[]).length&&
 
-      !e.recurrence &&
+recognize41(e)===r.tipo
 
-      !(e.attendees || []).length &&
+);
 
-      recognize41(e)===r.tipo
+if(candidates.length>1){
 
-    );
+throw new Error(
+'Più turni compatibili il '+date+
+'. Controlla manualmente il calendario.'
+);
 
-    if(candidates.length>1) {
+}
 
-      throw new Error(
-        'Più turni compatibili il '+date+
-        '. Controlla manualmente il calendario.'
-      );
+if(candidates.length===1){
 
-    }
+const old=candidates[0];
 
-    if(candidates.length===1) {
+const oldStart=
+old.start?.dateTime||old.start?.date;
 
-      const old = candidates[0];
+const oldEnd=
+old.end?.dateTime||old.end?.date;
 
-      const oldStart =
-        old.start?.dateTime || old.start?.date;
+const accepted=confirm(
 
-      const oldEnd =
-        old.end?.dateTime || old.end?.date;
+'VECCHIO TURNO TROVATO\n\n'+
+'Data: '+date+'\n'+
+'Titolo: '+old.summary+'\n'+
+'Inizio precedente: '+oldStart+'\n'+
+'Fine precedente: '+oldEnd+'\n\n'+
+'Nuovo orario: '+
+(r.entrata||'Tutto il giorno')+
+' - '+(r.uscita||'')+
+'\n\nAggiornare il vecchio evento conservando colore e annotazioni?'
 
-      const accepted = confirm(
+);
 
-        'VECCHIO TURNO TROVATO\n\n'+
-        'Data: '+date+'\n'+
-        'Titolo: '+old.summary+'\n'+
-        'Inizio precedente: '+oldStart+'\n'+
-        'Fine precedente: '+oldEnd+'\n\n'+
-        'Nuovo orario: '+
-        (r.entrata || 'Tutto il giorno')+
-        ' - '+(r.uscita || '')+'\n\n'+
-        'Aggiornare il vecchio evento '+
-        'conservando colore e annotazioni?'
+if(!accepted){
 
-      );
+throw new Error(
+'Sincronizzazione sospesa per '+date+
+': nessun nuovo duplicato creato'
+);
 
-      if(!accepted) {
+}
 
-        throw new Error(
-          'Sincronizzazione sospesa per '+date+
-          ': nessun nuovo duplicato creato'
-        );
+linked=old;
 
-      }
+links41[key]={
+id:old.id,
+manual:true
+};
 
-      linked = old;
+saveLinks41();
 
-      links41[key] = {
-        id:old.id,
-        manual:true
-      };
+}
 
-      saveLinks41();
+}
 
-    }
-  }
+// AGGIORNAMENTO EVENTI MANUALI
 
-  // Aggiornamento evento manuale
+if(linked&&links41[key]?.manual){
 
-  if(linked && links41[key]?.manual) {
+if(linked.extendedProperties?.private?.turniApp&&
+!owned41(linked,date))
+throw new Error('Collegamento manuale non valido');
 
-    const previousType = recognize41(linked);
+const previousType=recognize41(linked);
 
-    const patch = {
+const patch={
 
-      start:event.start,
+start:event.start,
+end:event.end,
 
-      end:event.end,
-
-      extendedProperties:{
-
-        private:{
-
-          ...(linked.extendedProperties
-             ?.private || {}),
-
-          turniApp:gc.installation,
-
-          turnoData:date
-
-        }
-
-      }
-
-    };
-
-    // Se cambia il tipo di turno,
-    // aggiorna il titolo.
-
-    if(previousType!==r.tipo) {
-
-      patch.summary=event.summary;
-
-    } else {
-
-      // Aggiorna eventuali orari
-      // presenti nel vecchio titolo.
-
-      const title = String(
-        linked.summary || ''
-      );
-
-      if(
-        r.entrata && r.uscita &&
-        /\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/
-          .test(title)
-      ) {
-
-        patch.summary = title.replace(
-          /\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/,
-          r.entrata.replace(':','.')+
-          ' - '+
-          r.uscita.replace(':','.')
-        );
-
-      }
-
-    }
-
-    await googleRequest(
-
-      base+'/'+encodeURIComponent(linked.id),
-
-      'PATCH',
-
-      patch
-
-    );
-
-    if(own && own.id!==linked.id) {
-
-      await removeDuplicate41(
-        base,own,date
-      );
-
-    }
-
-    return;
-  }
-
-  // Aggiornamento evento già creato dall'app
-
-  const target = linked || own;
-
-  if(target) {
-
-    if(!owned41(target,date)) {
-
-      throw new Error(
-        'Impossibile verificare il proprietario'
-      );
-
-    }
-
-    await googleRequest(
-
-      base+'/'+encodeURIComponent(target.id),
-
-      'PATCH',
-
-      {
-
-        summary:event.summary,
-
-        start:event.start,
-
-        end:event.end
-
-      }
-
-    );
-
-    links41[key] = {
-      id:target.id,
-      manual:false
-    };
-
-    saveLinks41();
-
-    return;
-  }
-
-  // Creazione soltanto se non esistono
-  // eventi compatibili
-
-  const created = await googleRequest(
-
-    base,
-
-    'POST',
-
-    {
-
-      ...event,
-
-      id:'ti'+crypto.randomUUID()
-        .replace(/-/g,'')
-
-    }
-
-  );
-
-  links41[key] = {
-
-    id:created.id,
-
-    manual:false
-
-  };
-
-  saveLinks41();
+extendedProperties:{
+private:{
+...(linked.extendedProperties?.private||{}),
+turniApp:gc.installation,
+turnoData:date
+}
+}
 
 };
 
-// Aggiornamento versione e interfaccia
+// Mantiene il colore originale dell'evento manuale.
 
-document.querySelector(
-  'header h1'
-).textContent = 'Turni Infermiere 4.1';
+if(previousType!==r.tipo){
 
-document.title = 'Turni Infermiere 4.1';
+patch.summary=event.summary;
 
-$('googleCalendarPanel')
-  .querySelector('p.note')
-  .textContent =
+}else{
 
-  'Sincronizzazione intelligente: '+
-  'riconoscimento dei vecchi turni manuali, '+
-  'aggiornamento degli orari e rimozione '+
-  'dei duplicati previa conferma. '+
-  'Gli altri appuntamenti non vengono modificati.';
+const title=String(linked.summary||'');
 
-const syncInfo41 = document.createElement('p');
+if(
+r.entrata&&r.uscita&&
+/\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/.test(title)
+){
 
-syncInfo41.className = 'note';
-
-syncInfo41.textContent =
-  'Versione 4.1 – Protezione degli eventi manuali attiva';
-
-$('googleCalendarPanel').appendChild(
-  syncInfo41
+patch.summary=title.replace(
+/\d{1,2}[.:]\d{2}\s*[-–]\s*\d{1,2}[.:]\d{2}/,
+r.entrata.replace(':','.')+
+' - '+
+r.uscita.replace(':','.')
 );
+
+}
+
+}
+
+await googleRequest(
+
+base+'/'+encodeURIComponent(linked.id),
+
+'PATCH',
+
+patch
+
+);
+
+if(own&&own.id!==linked.id){
+
+await removeDuplicate41(base,own,date);
+
+}
+
+return;
+
+}
+
+// AGGIORNAMENTO EVENTI CREATI DALL'APP
+// Aggiorna anche il colore
+
+const target=linked||own;
+
+if(target){
+
+if(!owned41(target,date))
+throw new Error('Impossibile verificare il proprietario');
+
+await googleRequest(
+
+base+'/'+encodeURIComponent(target.id),
+
+'PATCH',
+
+{
+
+summary:event.summary,
+
+start:event.start,
+
+end:event.end,
+
+colorId:event.colorId
+
+}
+
+);
+
+links41[key]={
+id:target.id,
+manual:false
+};
+
+saveLinks41();
+
+return;
+
+}
+
+// CREAZIONE NUOVO EVENTO
+// Salva prima l'identificativo per limitare i duplicati
+
+const newId='ti'+crypto.randomUUID()
+.replace(/-/g,'');
+
+links41[key]={
+id:newId,
+manual:false
+};
+
+saveLinks41();
+
+const created=await googleRequest(
+
+base,
+
+'POST',
+
+{
+...event,
+id:newId
+}
+
+);
+
+links41[key]={
+id:created.id,
+manual:false
+};
+
+saveLinks41();
+
+}
+
+// CODA DI SINCRONIZZAZIONE
+
+function googleQueue(date){
+
+if(!date||!gc.calendar)return;
+
+gc.pending[gc.calendar]=
+gc.pending[gc.calendar]||{};
+
+gc.pending[gc.calendar][date]=
+crypto.randomUUID();
+
+googleSave();
+
+}
+
+async function googleFlush(){
+
+if(googleBusy)return;
+
+if(!googleReady()){
+
+googleStatus(
+'Modifiche da sincronizzare. Collega Google Calendar.'
+);
+
+return;
+
+}
+
+googleBusy=true;
+
+const calendar=gc.calendar;
+
+let count=0;
+
+try{
+
+const queue=gc.pending[calendar]||{};
+
+while(Object.keys(queue).length){
+
+const date=Object.keys(queue).sort()[0];
+
+const revision=queue[date];
+
+googleStatus('Sincronizzazione: '+date);
+
+await googleSyncDay(date,calendar);
+
+if(queue[date]===revision)
+delete queue[date];
+
+googleSave();
+
+count++;
+
+}
+
+googleStatus(
+'Sincronizzazione completata: '+count+' modifiche'
+);
+
+}catch(e){
+
+googleStatus(
+e.message+' — modifiche conservate in attesa'
+);
+
+}finally{
+
+googleBusy=false;
+
+}
+
+}
+
+async function googleSyncMonth(){
+
+if(!googleReady())
+return alert('Collega Google e seleziona un calendario.');
+
+const m=$('mese').value;
+
+Object.keys(db.days)
+.filter(d=>d.startsWith(m+'-'))
+.forEach(googleQueue);
+
+await googleFlush();
+
+}
+
+async function googleSyncAll(){
+
+if(!googleReady())
+return alert('Collega Google e seleziona un calendario.');
+
+if(!confirm(
+'Sincronizzare tutti i turni presenti nell’app?'
+))return;
+
+Object.keys(db.days).forEach(googleQueue);
+
+await googleFlush();
+
+}
+
+function googleDisconnect(){
+
+if(googleBusy)
+return alert('Attendi la fine della sincronizzazione.');
+
+if(googleToken&&window.google?.accounts?.oauth2){
+
+google.accounts.oauth2.revoke(
+googleToken,()=>{}
+);
+
+}
+
+googleToken='';
+googleExpiry=0;
+
+$('googleCalendar').innerHTML=
+'<option value="">Seleziona calendario</option>';
+
+googleStatus('Account Google scollegato');
+
+}
+
+// AVVIO APPLICAZIONE
+
+$('googleAuto').checked=gc.auto;
+
+googleSave();
+
+render();
+loadTurno();
 
 </script>
 
