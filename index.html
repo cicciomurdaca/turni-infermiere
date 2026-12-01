@@ -736,5 +736,623 @@ location.reload();
 render();
 loadTurno();
 </script>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+
+<section id="googleCalendarPanel"
+style="max-width:976px;margin:12px auto;padding:15px">
+
+<h2>Google Calendar</h2>
+
+<p id="googleStatus">Account Google non collegato</p>
+
+<button class="green full" onclick="googleConnect()">
+Collega Google Calendar
+</button>
+
+<label>Calendario di destinazione</label>
+<select id="googleCalendar" onchange="googleSelect()">
+<option value="">Seleziona calendario</option>
+</select>
+
+<label>
+<input type="checkbox" id="googleAuto"
+style="width:auto" checked
+onchange="googlePreference()">
+Sincronizzazione automatica
+</label>
+
+<button class="full" onclick="googleSyncMonth()">
+Sincronizza mese selezionato
+</button>
+
+<button class="full" onclick="googleSyncAll()">
+Sincronizza tutti i turni
+</button>
+
+<button class="secondary full" onclick="googleDisconnect()">
+Scollega account Google
+</button>
+
+<p class="note">
+Gli appuntamenti manuali di Google Calendar
+non vengono modificati. La sincronizzazione
+riguarda soltanto gli eventi creati da questa app.
+</p>
+
+</section>
+
+<script>
+
+const GOOGLE_CLIENT_ID =
+'387029220532-u22ao5i71hni268vasqdpqcu5vak2ra6.apps.googleusercontent.com';
+
+const GOOGLE_SCOPE =
+'https://www.googleapis.com/auth/calendar.events ' +
+'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+
+const GOOGLE_API =
+'https://www.googleapis.com/calendar/v3';
+
+const GOOGLE_KEY = 'turniGoogleSyncV1';
+
+let gc = {};
+
+try {
+  gc = JSON.parse(localStorage.getItem(GOOGLE_KEY)) || {};
+} catch(e) {
+  gc = {};
+}
+
+gc.installation = gc.installation ||
+crypto.randomUUID().replace(/-/g,'');
+
+gc.calendar = gc.calendar || '';
+gc.auto = gc.auto !== false;
+gc.pending = gc.pending || {};
+
+let googleToken = '';
+let googleExpiry = 0;
+let googleClient;
+let googleBusy = false;
+
+function googleSave() {
+  localStorage.setItem(GOOGLE_KEY,JSON.stringify(gc));
+}
+
+function googleStatus(message) {
+  $('googleStatus').textContent = message;
+}
+
+function googleReady() {
+  return googleToken &&
+  Date.now() < googleExpiry &&
+  gc.calendar &&
+  $('googleCalendar').value === gc.calendar;
+}
+
+function googlePreference() {
+  gc.auto = $('googleAuto').checked;
+  googleSave();
+}
+
+function googleConnect() {
+
+  if(!window.google?.accounts?.oauth2) {
+    return alert('Servizio Google non disponibile. Riprova.');
+  }
+
+  googleClient = google.accounts.oauth2.initTokenClient({
+
+    client_id: GOOGLE_CLIENT_ID,
+    scope: GOOGLE_SCOPE,
+
+    callback: async response => {
+
+      if(response.error) {
+        googleStatus('Accesso non riuscito: '+response.error);
+        return;
+      }
+
+      googleToken = response.access_token;
+      googleExpiry = Date.now() +
+      Math.max(0,Number(response.expires_in)-60)*1000;
+
+      googleStatus('Account Google collegato');
+
+      try {
+        await googleLoadCalendars();
+      } catch(e) {
+        googleStatus(e.message);
+      }
+
+    },
+
+    error_callback: () => {
+      googleStatus('Accesso Google interrotto');
+    }
+
+  });
+
+  googleClient.requestAccessToken({
+    prompt:'select_account'
+  });
+
+}
+
+async function googleRequest(path,method='GET',body) {
+
+  if(!googleToken || Date.now() >= googleExpiry) {
+    throw new Error('Accesso scaduto. Ricollega Google Calendar.');
+  }
+
+  const response = await fetch(GOOGLE_API+path,{
+
+    method:method,
+
+    headers:{
+      Authorization:'Bearer '+googleToken,
+      'Content-Type':'application/json'
+    },
+
+    body:body ? JSON.stringify(body) : undefined
+
+  });
+
+  if(!response.ok) {
+
+    const error = new Error(
+      'Errore Google Calendar: '+response.status
+    );
+
+    error.status = response.status;
+
+    if(response.status === 401) {
+      googleToken = '';
+      googleExpiry = 0;
+    }
+
+    throw error;
+
+  }
+
+  if(response.status === 204) return null;
+
+  return response.json();
+
+}
+
+async function googleLoadCalendars() {
+
+  const select = $('googleCalendar');
+
+  select.innerHTML =
+  '<option value="">Seleziona calendario</option>';
+
+  let pageToken = '';
+
+  do {
+
+    const result = await googleRequest(
+      '/users/me/calendarList?minAccessRole=writer' +
+      (pageToken ?
+      '&pageToken='+encodeURIComponent(pageToken) : '')
+    );
+
+    (result.items || []).forEach(c => {
+
+      const option = document.createElement('option');
+
+      option.value = c.id;
+      option.textContent = c.summary +
+      (c.primary ? ' (Principale)' : '');
+
+      select.appendChild(option);
+
+    });
+
+    pageToken = result.nextPageToken || '';
+
+  } while(pageToken);
+
+  select.value = gc.calendar;
+
+  googleStatus('Account collegato. Seleziona il calendario.');
+
+}
+
+function googleSelect() {
+
+  if(googleBusy) {
+    $('googleCalendar').value = gc.calendar;
+    return;
+  }
+
+  const selected = $('googleCalendar').value;
+
+  if(gc.calendar && selected !== gc.calendar) {
+
+    if(!confirm(
+      'Cambiare calendario? Gli eventi nel calendario precedente resteranno invariati.'
+    )) {
+      $('googleCalendar').value = gc.calendar;
+      return;
+    }
+
+  }
+
+  gc.calendar = selected;
+
+  googleSave();
+
+  googleStatus(selected ?
+    'Calendario selezionato' :
+    'Seleziona un calendario');
+
+}
+
+function googleNextDay(date) {
+
+  const parts = date.split('-').map(Number);
+
+  const d = new Date(
+    parts[0],parts[1]-1,parts[2]+1,12
+  );
+
+  return dateKey(d);
+
+}
+
+function googleEventId(date) {
+
+  return 'ti'+gc.installation+
+  date.replace(/-/g,'');
+
+}
+
+function googleEvent(date,r) {
+
+  const names = {
+
+    M:'Mattina',
+    P:'Pomeriggio',
+    N:'Notte',
+    R:'Riposo',
+    S:'Smonto notte',
+    F:'Ferie',
+    FS:'Festività soppressa',
+    MAL:'Malattia',
+    PER:'Permesso',
+    VIS:'Visita medica',
+    REC:'Recupero',
+    ECM:'Formazione',
+    ALT:'Altro'
+
+  };
+
+  const colors = {
+    M:'5',
+    P:'6',
+    N:'9',
+    R:'2',
+    S:'7',
+    F:'10',
+    ECM:'3'
+  };
+
+  const event = {
+
+    summary:names[r.tipo] || r.tipo,
+
+    colorId:colors[r.tipo] || '8',
+
+    description:'Turni Infermiere',
+
+    extendedProperties:{
+      private:{
+        turniApp:gc.installation,
+        turnoData:date
+      }
+    }
+
+  };
+
+  if(r.entrata && r.uscita) {
+
+    const endDate = r.uscita < r.entrata ?
+      googleNextDay(date) : date;
+
+    if(r.entrata === r.uscita) {
+      throw new Error('Orari identici: '+date);
+    }
+
+    event.start = {
+      dateTime:date+'T'+r.entrata+':00',
+      timeZone:'Europe/Rome'
+    };
+
+    event.end = {
+      dateTime:endDate+'T'+r.uscita+':00',
+      timeZone:'Europe/Rome'
+    };
+
+  } else {
+
+    event.start = {date:date};
+
+    event.end = {
+      date:googleNextDay(date)
+    };
+
+  }
+
+  return event;
+
+}
+
+async function googleSyncDay(date,calendar) {
+
+  const base = '/calendars/'+
+  encodeURIComponent(calendar)+'/events';
+
+  const id = googleEventId(date);
+
+  const path = base+'/'+id;
+
+  let existing = null;
+
+  try {
+
+    existing = await googleRequest(path);
+
+  } catch(e) {
+
+    if(e.status !== 404 && e.status !== 410) {
+      throw e;
+    }
+
+  }
+
+  if(existing &&
+     existing.status !== 'cancelled' &&
+     existing.extendedProperties?.private?.turniApp
+     !== gc.installation) {
+
+    throw new Error('Evento non appartenente all’app');
+
+  }
+
+  const r = db.days[date];
+
+  if(!r) {
+
+    if(existing && existing.status !== 'cancelled') {
+      await googleRequest(path,'DELETE');
+    }
+
+    return;
+
+  }
+
+  const event = googleEvent(date,r);
+
+  if(existing && existing.status !== 'cancelled') {
+
+    await googleRequest(path,'PUT',event);
+
+  } else {
+
+    await googleRequest(base,'POST',{
+      ...event,
+      id:id
+    });
+
+  }
+
+}
+
+function googleQueue(date) {
+
+  if(!date || !gc.calendar) return;
+
+  gc.pending[gc.calendar] =
+  gc.pending[gc.calendar] || {};
+
+  gc.pending[gc.calendar][date] =
+  crypto.randomUUID();
+
+  googleSave();
+
+}
+
+async function googleFlush() {
+
+  if(googleBusy) return;
+
+  if(!googleReady()) {
+
+    googleStatus(
+      'Modifiche da sincronizzare. Collega Google Calendar.'
+    );
+
+    return;
+
+  }
+
+  googleBusy = true;
+
+  const calendar = gc.calendar;
+
+  let count = 0;
+
+  try {
+
+    const queue = gc.pending[calendar] || {};
+
+    while(Object.keys(queue).length) {
+
+      const date = Object.keys(queue).sort()[0];
+
+      const revision = queue[date];
+
+      googleStatus('Sincronizzazione: '+date);
+
+      await googleSyncDay(date,calendar);
+
+      if(queue[date] === revision) {
+        delete queue[date];
+      }
+
+      googleSave();
+
+      count++;
+
+    }
+
+    googleStatus(
+      'Sincronizzazione completata: '+count+' modifiche'
+    );
+
+  } catch(e) {
+
+    googleStatus(
+      e.message+' — modifiche conservate in attesa'
+    );
+
+  } finally {
+
+    googleBusy = false;
+
+  }
+
+}
+
+async function googleSyncMonth() {
+
+  if(!googleReady()) {
+    return alert('Collega Google e seleziona un calendario.');
+  }
+
+  const m = $('mese').value;
+
+  Object.keys(db.days)
+  .filter(d=>d.startsWith(m+'-'))
+  .forEach(googleQueue);
+
+  await googleFlush();
+
+}
+
+async function googleSyncAll() {
+
+  if(!googleReady()) {
+    return alert('Collega Google e seleziona un calendario.');
+  }
+
+  if(!confirm(
+    'Sincronizzare tutti i turni presenti nell’app?'
+  )) return;
+
+  Object.keys(db.days).forEach(googleQueue);
+
+  await googleFlush();
+
+}
+
+function googleDisconnect() {
+
+  if(googleBusy) {
+    return alert('Attendi la fine della sincronizzazione.');
+  }
+
+  if(googleToken && window.google?.accounts?.oauth2) {
+
+    google.accounts.oauth2.revoke(
+      googleToken,()=>{}
+    );
+
+  }
+
+  googleToken = '';
+  googleExpiry = 0;
+
+  $('googleCalendar').innerHTML =
+  '<option value="">Seleziona calendario</option>';
+
+  googleStatus('Account Google scollegato');
+
+}
+
+const originalSaveTurno = saveTurno;
+
+saveTurno = function() {
+
+  const date = $('giorno').value;
+
+  const before = db.days[date];
+
+  originalSaveTurno();
+
+  if(db.days[date] !== before) {
+
+    googleQueue(date);
+
+    if(gc.auto && gc.calendar) googleFlush();
+
+  }
+
+};
+
+const originalDeleteTurno = deleteTurno;
+
+deleteTurno = function() {
+
+  const date = $('giorno').value;
+
+  const existed = Boolean(db.days[date]);
+
+  originalDeleteTurno();
+
+  if(existed && !db.days[date]) {
+
+    googleQueue(date);
+
+    if(gc.auto && gc.calendar) googleFlush();
+
+  }
+
+};
+
+$('googleAuto').checked = gc.auto;
+
+$('settings').appendChild(
+  $('googleCalendarPanel')
+);
+
+const googleNav = document.createElement('button');
+
+googleNav.textContent = 'Google Calendar';
+
+googleNav.onclick = function() {
+
+  page('settings');
+
+  $('googleCalendarPanel').scrollIntoView({
+    behavior:'smooth'
+  });
+
+};
+
+document.querySelector('nav').appendChild(googleNav);
+
+document.querySelector('header h1').textContent =
+'Turni Infermiere 4.0';
+
+document.title = 'Turni Infermiere 4.0';
+
+googleSave();
+
+</script>
+
 </body>
 </html>
