@@ -2165,6 +2165,279 @@ googleSave();
 render();
 loadTurno();
 
+// TURNI INFERMIERE 4.3
+// Monitoraggio e recupero automatico
+
+const MONITOR_KEY = 'turniMonitorV43';
+
+let monitor43 = readStorage(MONITOR_KEY, {
+  lastSync: null,
+  error: ''
+});
+
+let nextRetry43 = 0;
+let retryDelay43 = 2000;
+
+function saveMonitor43() {
+  localStorage.setItem(
+    MONITOR_KEY,
+    JSON.stringify(monitor43)
+  );
+}
+
+const monitorPanel43 =
+  document.createElement('div');
+
+monitorPanel43.className = 'metric';
+
+monitorPanel43.style.margin = '12px 0';
+
+monitorPanel43.innerHTML = `
+  <h3>Stato sincronizzazione</h3>
+
+  <strong id="syncState43">
+    ⚪ Scollegato
+  </strong>
+
+  <p>Ultima sincronizzazione riuscita:
+    <b id="lastSync43">Mai</b>
+  </p>
+
+  <p>Modifiche in attesa:
+    <b id="pending43">0</b>
+  </p>
+
+  <p>Controllo automatico:
+    <b id="autoState43">Attivo</b>
+  </p>
+
+  <p>Intervallo: <b>2 secondi</b></p>
+
+  <p id="syncError43"
+    style="color:#b91c1c;font-size:13px">
+  </p>
+`;
+
+$('googleStatus').after(monitorPanel43);
+
+function pendingCount43() {
+
+  return Object.keys(
+    gc.pending[gc.calendar] || {}
+  ).length;
+
+}
+
+function updateMonitor43() {
+
+  const pending = pendingCount43();
+
+  $('pending43').textContent = pending;
+
+  $('autoState43').textContent =
+    gc.auto ? 'Attivo' : 'Disattivato';
+
+  $('lastSync43').textContent =
+    monitor43.lastSync
+    ? new Date(monitor43.lastSync)
+        .toLocaleString('it-IT', {
+          timeZone: 'Europe/Rome'
+        })
+    : 'Mai';
+
+  let state = '';
+  let color = '';
+
+  if(googleBusy) {
+
+    state = '🔵 Sincronizzazione in corso';
+    color = '#2563eb';
+
+  } else if(monitor43.error && pending) {
+
+    state = '🔴 Errore';
+    color = '#b91c1c';
+
+  } else if(pending > 0) {
+
+    state = '🟠 In attesa';
+    color = '#d97706';
+
+  } else if(!googleReady()) {
+
+    state = '⚪ Scollegato';
+    color = '#64748b';
+
+  } else if(!navigator.onLine) {
+
+    state = '🟠 Connessione assente';
+    color = '#d97706';
+
+  } else if(monitor43.lastSync) {
+
+    state = '🟢 Sincronizzato';
+    color = '#15803d';
+
+  } else {
+
+    state = '🟠 In attesa della prima sincronizzazione';
+    color = '#d97706';
+
+  }
+
+  $('syncState43').textContent = state;
+  $('syncState43').style.color = color;
+
+  $('syncError43').textContent =
+    monitor43.error || '';
+
+}
+
+// Monitoraggio delle sincronizzazioni
+
+const originalFlush43 = googleFlush;
+
+googleFlush = async function() {
+
+  if(googleBusy) return;
+
+  if(!navigator.onLine ||
+     !googleReady()) {
+
+    updateMonitor43();
+    return;
+
+  }
+
+  const before = pendingCount43();
+
+  if(before === 0) {
+
+    updateMonitor43();
+    return;
+
+  }
+
+  monitor43.error = '';
+
+  const operation = originalFlush43();
+
+  updateMonitor43();
+
+  try {
+
+    await operation;
+
+    const after = pendingCount43();
+
+    if(after === 0) {
+
+      monitor43.lastSync =
+        new Date().toISOString();
+
+      monitor43.error = '';
+
+      retryDelay43 = 2000;
+      nextRetry43 = 0;
+
+    } else {
+
+      monitor43.error =
+        $('googleStatus').textContent;
+
+      nextRetry43 =
+        Date.now() + retryDelay43;
+
+      retryDelay43 = Math.min(
+        retryDelay43 * 2,
+        60000
+      );
+
+    }
+
+  } catch(e) {
+
+    monitor43.error = e.message;
+
+    nextRetry43 =
+      Date.now() + retryDelay43;
+
+    retryDelay43 = Math.min(
+      retryDelay43 * 2,
+      60000
+    );
+
+  } finally {
+
+    saveMonitor43();
+    updateMonitor43();
+
+  }
+
+};
+
+// Controllo automatico ogni 2 secondi
+
+function autoCheck43() {
+
+  updateMonitor43();
+
+  if(!gc.auto) return;
+
+  if(googleBusy) return;
+
+  if(!navigator.onLine) return;
+
+  if(!googleReady()) return;
+
+  if(Date.now() < nextRetry43) return;
+
+  if(pendingCount43() === 0) return;
+
+  googleFlush();
+
+}
+
+setInterval(autoCheck43, 2000);
+
+// Recupero al ritorno della connessione
+
+window.addEventListener('online', () => {
+
+  nextRetry43 = 0;
+  retryDelay43 = 2000;
+
+  autoCheck43();
+
+});
+
+window.addEventListener('offline', () => {
+
+  updateMonitor43();
+
+});
+
+// Controllo quando si riapre l'app
+
+document.addEventListener(
+  'visibilitychange', () => {
+
+    if(!document.hidden) {
+      autoCheck43();
+    }
+
+  }
+);
+
+// Aggiornamento versione
+
+document.querySelector('header h1')
+  .textContent = 'Turni Infermiere 4.3';
+
+document.title = 'Turni Infermiere 4.3';
+
+updateMonitor43();
+
 </script>
 
 </body>
